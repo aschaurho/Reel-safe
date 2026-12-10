@@ -275,6 +275,7 @@
     .plan-per { font-size: 12px; color: var(--muted); margin-bottom: 10px; flex: 1; }
     .lic-form { display: flex; gap: 8px; }
     .lic-form .input { flex: 1; min-width: 0; font-family: ui-monospace, monospace; font-size: 13px; }
+    textarea.paste-box { min-height: 180px; max-height: 55vh; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre; overflow: auto; }
     .privacy { margin: 0; padding-left: 18px; font-size: 13px; color: #c3cad9; }
     .privacy li { margin-bottom: 6px; }
 
@@ -331,7 +332,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.0';
+  const APP_VERSION = '2.0.1';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -2450,6 +2451,7 @@
   // Einstellungen: Sheet verbinden, Export fürs Sheet, Sicherung
   // ---------------------------------------------------------------------------
   let installPrompt = null;
+  let pasteChunks = [];   // gesammelte Portionen aus „Zeilen direkt einfügen“
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (route().name === 'settings') render(); });
 
   // In der App sortierte Reels, die noch nicht im Sheet stehen (Unsortiertes gehört noch nicht hinein)
@@ -2555,16 +2557,21 @@
         <h2>📊 Sortierstand aus Sheet übernehmen</h2>
         <p>Hast du schon eine (teilweise) sortierte Reels-Datenbank? Lade sie hier – bereits sortierte Beiträge landen sofort in ihren Collections, „Offen“ bleibt in Unsortiert. Was du in der App schon sortiert hast, wird nicht überschrieben.</p>
         <label class="btn primary block">📊 Sheet-Datei wählen (.xlsx oder .csv)<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" hidden></label>
-        <details style="margin-top:8px"><summary>So lädst du das Sheet herunter</summary>
+        <details style="margin-top:8px"><summary>So lädst du das Sheet herunter (ohne Zeilen-Limit)</summary>
           <ol>
-            <li>Google Sheet öffnen → <b>Datei → Herunterladen → Microsoft Excel (.xlsx)</b>.</li>
-            <li>Die heruntergeladene Datei hier wählen. Die App findet Reels-Datenbank <i>und</i> Kategorienreferenz automatisch.</li>
+            <li><b>Am PC:</b> Google Sheet öffnen → <b>Datei → Herunterladen → Microsoft Excel (.xlsx)</b> → Datei hier wählen oder ins Fenster ziehen.</li>
+            <li><b>Am Handy:</b> in der Google-Sheets-App ⋮ → <b>Teilen und exportieren → Kopie senden → Excel (.xlsx)</b> → im Teilen-Menü <b>ReelSafe</b> wählen.</li>
+            <li>Die App findet Reels-Datenbank <i>und</i> Kategorienreferenz automatisch – egal wie viele Zeilen.</li>
           </ol>
         </details>
-        <details style="margin-top:2px"><summary>Oder: Zeilen direkt einfügen</summary>
-          <p class="hint" style="margin:8px 0">Im Sheet die Spalten A–I der Reels-Datenbank markieren, kopieren (Strg+C) und hier einfügen – danach ggf. dasselbe mit der Kategorienreferenz.</p>
-          <textarea class="input" id="set-paste" rows="4" placeholder="Hier einfügen (Strg+V) …"></textarea>
-          <button class="btn block" id="set-paste-go" style="margin-top:8px">Übernehmen</button>
+        <details style="margin-top:2px" ${pasteChunks.length ? 'open' : ''}><summary>Oder: Zeilen direkt einfügen</summary>
+          <p class="hint" style="margin:8px 0">Im Sheet die Spalten A–I der Reels-Datenbank markieren, kopieren und hier einfügen. <b>Viele Zeilen?</b> Einfach in Portionen: z. B. Zeile 1–150 einfügen, dann 151–300 usw. – jede Portion wird gesammelt, doppelte Zeilen zählen nur einmal. Zum Schluss <b>Übernehmen</b>.</p>
+          <textarea class="input paste-box" id="set-paste" rows="10" placeholder="Hier einfügen (Strg+V / lange tippen → Einfügen) …"></textarea>
+          <div class="hint" id="set-paste-count" style="margin-top:6px"></div>
+          <div class="toolbar" style="margin:8px 0 0">
+            <button class="btn primary" id="set-paste-go" style="flex:1">Übernehmen</button>
+            <button class="btn" id="set-paste-clear">Leeren</button>
+          </div>
         </details>
       </div>
       ${IS_PREVIEW ? '' : `<details class="card" style="padding-bottom:6px">
@@ -2641,8 +2648,33 @@
       if (db.settings.dbUrl) syncSheet(false); else render();
     };
     bindSheetInputs();
+    // Eingefügte Portionen sammeln (Zwischenablage am Handy ist oft begrenzt)
+    const pasteBox = $('#set-paste');
+    const pasteCount = () => {
+      const all = pasteChunks.join('\n');
+      const lines = all.split(/\r?\n/).filter(l => l.trim()).length;
+      const reels = new Set((all.match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/[A-Za-z0-9_-]+/gi) || []).map(u => u.split('/').pop())).size;
+      $('#set-paste-count').innerHTML = pasteChunks.length
+        ? `✔︎ ${pasteChunks.length} ${pasteChunks.length === 1 ? 'Portion' : 'Portionen'} gesammelt · ${lines} Zeilen · <b>${reels} Reels</b> – weitere Zeilen einfügen oder <b>Übernehmen</b>`
+        : '';
+    };
+    const absorbPaste = () => {
+      const v = pasteBox.value;
+      if (!v.trim()) return;
+      pasteChunks.push(v);
+      pasteBox.value = '';
+      pasteBox.placeholder = 'Nächste Portion hier einfügen …';
+      pasteCount();
+      toast(`📋 ${v.split(/\r?\n/).filter(l => l.trim()).length} Zeilen hinzugefügt`);
+    };
+    pasteBox.addEventListener('paste', () => setTimeout(absorbPaste, 0));
+    pasteBox.addEventListener('input', e => { if (e.inputType === 'insertFromPaste' || /\n/.test(pasteBox.value)) setTimeout(absorbPaste, 0); });
+    pasteCount();
+    $('#set-paste-clear').onclick = () => { pasteChunks = []; pasteBox.value = ''; pasteBox.placeholder = 'Hier einfügen …'; pasteCount(); };
     $('#set-paste-go').onclick = () => {
-      try { showSheetResult(importSheetText($('#set-paste').value)); }
+      const text = pasteChunks.concat(pasteBox.value.trim() ? [pasteBox.value] : []).join('\n');
+      if (!text.trim()) { toast('Erst Zeilen aus dem Sheet einfügen'); return; }
+      try { const res = importSheetText(text); pasteChunks = []; showSheetResult(res); }
       catch (err) { toast('❌ ' + (err.message || 'Konnte die Zeilen nicht lesen')); }
     };
     const cr = $('#set-copy-rows'); if (cr) cr.onclick = () => copyText(rows.join('\n'), `📋 ${rows.length} Zeilen kopiert – im Sheet einfügen`);
