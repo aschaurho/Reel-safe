@@ -332,7 +332,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.0.1';
+  const APP_VERSION = '2.1';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -1225,7 +1225,7 @@
     db.sheet.reels.forEach(r => {
       if (seen.has(r.key)) return;
       seen.add(r.key);
-      out.push({ ...r, source: 'sheet', collection: db.local.overrides[r.key] || collectionKeyFromSheet(r.category), sort: r.nr || 0 });
+      out.push({ ...r, source: 'sheet', collection: db.local.overrides[r.key] || collectionKeyFromSheet(r.category), sort: r.nr || 0, ts: parseDeDateTime(r.orig) });
     });
     db.local.reels.forEach(r => {
       if (seen.has(r.key)) return;
@@ -1237,7 +1237,7 @@
         orig: r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
         creator: r.creator || '', note: r.note || '', category: '',
         source: 'local', origin: r.origin || 'share', collection: r.collection || INBOX, implemented: !!r.implemented,
-        sort: savedTs || r.nr || 0
+        sort: savedTs || r.nr || 0, ts: savedTs || 0
       });
     });
     return out;
@@ -1269,9 +1269,17 @@
       : reels.filter(r => r.collection === key);
     return sortReels(list);
   }
+  // Chronologisch: zuerst alles mit Beitrag-Nr (aus Export/Sheet, ältester = 1) nach Nummer,
+  // danach Beiträge ohne Nummer (z. B. später geteilte) nach Speicherdatum
+  function chronoCmp(a, b) {
+    const ha = a.nr > 0 ? 0 : 1, hb = b.nr > 0 ? 0 : 1;
+    if (ha !== hb) return ha - hb;
+    if (!ha && a.nr !== b.nr) return a.nr - b.nr;
+    return (a.ts || 0) - (b.ts || 0);
+  }
   function sortReels(list) {
     const dir = db.local.sortNewest ? -1 : 1;
-    return list.slice().sort((a, b) => (a.sort - b.sort) * dir);
+    return list.slice().sort((a, b) => chronoCmp(a, b) * dir);
   }
   function collectionLabel(key, cols) {
     if (key === INBOX) return { emoji: '📥', name: 'Unsortiert' };
@@ -1904,15 +1912,65 @@
     const valid = new Set([INBOX, ...cols.map(c => c.key)]);
     return (db.local.fyCols || []).filter(k => valid.has(k));
   }
-  // Sortier-Modus: nur Unsortiert, ältester Beitrag zuerst (wie im Reel Sorter)
+  // Sortier-Modus: nur Unsortiert, chronologisch – Richtung einstellbar (Standard: alt → neu)
   function buildSortKeys() {
-    return reelsIn(INBOX).slice().sort((a, b) => a.sort - b.sort).map(r => r.key);
+    const dir = db.local.sortDir === 'new' ? -1 : 1;
+    return reelsIn(INBOX).slice().sort((a, b) => chronoCmp(a, b) * dir).map(r => r.key);
   }
   function openSort() {
     const keys = buildSortKeys();
     if (!keys.length) { toast('Unsortiert ist leer 🎉'); return; }
-    feed = { mode: 'sort', keys, idx: 0 };
+    // Dort weitermachen, wo du aufgehört hast
+    const resume = db.local.sortPos ? keys.indexOf(db.local.sortPos) : -1;
+    feed = { mode: 'sort', keys, idx: Math.max(0, resume) };
     go('#/fy');
+    if (resume > 0) {
+      const r = findReel(keys[resume]);
+      setTimeout(() => toast(`▶ Weiter bei ${r && r.nr ? '#' + r.nr : 'deiner letzten Stelle'}`, { label: 'Von vorne', fn: () => { sortJumpTo(0); } }), 350);
+    }
+  }
+  function sortJumpTo(i) {
+    if (!feed || !feed.keys.length) return;
+    feed.idx = Math.max(0, Math.min(i, feed.keys.length - 1));
+    renderFeed();
+  }
+  // Reihenfolge umdrehen – die aktuelle Karte bleibt
+  function toggleSortDir() {
+    const cur = feed.keys[feed.idx];
+    db.local.sortDir = db.local.sortDir === 'new' ? 'old' : 'new';
+    saveDb();
+    feed.keys = buildSortKeys();
+    feed.idx = Math.max(0, feed.keys.indexOf(cur));
+    renderFeed();
+    toast(db.local.sortDir === 'new' ? '⬇️ Neueste zuerst' : '⬆️ Älteste zuerst');
+  }
+  // Zu einer Beitrag-Nr springen
+  function openSortJump() {
+    const nrs = feed.keys.map(k => (findReel(k) || {}).nr || 0).filter(n => n > 0);
+    const min = nrs.length ? Math.min(...nrs) : 0, max = nrs.length ? Math.max(...nrs) : 0;
+    openSheet(`
+      <h3>Springen zu … <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <p class="hint" style="margin:0 0 10px">${nrs.length ? `In Unsortiert: Beitrag #${min} bis #${max}.` : 'Die Beiträge haben keine Beitrag-Nr.'}</p>
+      <label class="field"><span>Beitrag-Nr</span><input class="input" id="sj-nr" type="number" inputmode="numeric" min="1" placeholder="z. B. ${min || 1}"></label>
+      <div class="toolbar" style="margin:4px 0 0">
+        <button class="btn primary" id="sj-go" style="flex:1">Springen</button>
+        <button class="btn" id="sj-first">Zum Anfang</button>
+      </div>`);
+    const go2 = () => {
+      const n = parseInt($('#sj-nr').value, 10);
+      if (!n) return;
+      const newestFirst = db.local.sortDir === 'new';
+      let i = feed.keys.findIndex(k => { const r = findReel(k); return r && r.nr > 0 && (newestFirst ? r.nr <= n : r.nr >= n); });
+      if (i < 0) { toast(`Kein unsortierter Beitrag ${newestFirst ? 'bis' : 'ab'} #${n}`); return; }
+      closeSheet();
+      sortJumpTo(i);
+      const r = findReel(feed.keys[i]);
+      if (r && r.nr !== n) toast(`#${n} ist schon sortiert – weiter bei #${r.nr}`);
+    };
+    $('#sj-go').onclick = go2;
+    $('#sj-nr').onkeydown = e => { if (e.key === 'Enter') go2(); };
+    $('#sj-first').onclick = () => { closeSheet(); sortJumpTo(0); };
+    setTimeout(() => { const i = $('#sj-nr'); if (i) i.focus(); }, 150);
   }
   function buildFeedKeys() {
     const reels = getReels();
@@ -1934,7 +1992,9 @@
     return `
       <div class="fy-text">
         <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}${r.nr ? ` <span>· #${r.nr}</span>` : ''}</div>
-        <div class="fy-col">${esc(lbl.emoji)} ${esc(lbl.name)}</div>
+        <div class="fy-col">${feed && feed.mode === 'sort' && r.collection === INBOX && (r.orig || '').split(' ')[0]
+          ? `📅 ${esc((r.orig || '').split(' ')[0])}`
+          : `${esc(lbl.emoji)} ${esc(lbl.name)}`}</div>
         ${r.note ? `<div class="fy-note">${esc(r.note)}</div>` : ''}
       </div>
       <div class="fy-actions">
@@ -2000,7 +2060,11 @@
           ${sorting ? '' : '<button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>'}
         </div>
         ${sorting
-          ? `<div class="fy-chips hint" style="align-items:center; font-size:12px">→ einordnen · ← Trash · ↑ überspringen${cols.length ? ' · Tasten ' + (cols.length >= 10 ? '1–9, 0' : (cols.length === 1 ? '1' : '1–' + cols.length)) + ' direkt' : ''}</div>`
+          ? `<div class="fy-chips" style="align-items:center">
+              <button class="chip fy-chip active" id="sort-dir" title="Reihenfolge umdrehen">${db.local.sortDir === 'new' ? '⬇️ Neu → Alt' : '⬆️ Alt → Neu'}</button>
+              <button class="chip fy-chip" id="sort-jump" title="Zu einer Beitrag-Nr springen"># Springen</button>
+              <span class="hint" style="font-size:12px; white-space:nowrap">→ einordnen · ← Trash · ↑ überspringen${cols.length ? ' · Tasten ' + (cols.length >= 10 ? '1–9, 0' : (cols.length === 1 ? '1' : '1–' + cols.length)) + ' direkt' : ''}</span>
+            </div>`
           : `<div class="fy-chips" id="fy-chips">${chips}</div>`}
         <div class="fy-stage" id="fy-stage">
           ${feed.keys.length ? `
@@ -2015,6 +2079,8 @@
       </div>`;
 
     $('#fy-back').onclick = goBack;
+    const sd = $('#sort-dir'); if (sd) sd.onclick = toggleSortDir;
+    const sj = $('#sort-jump'); if (sj) sj.onclick = openSortJump;
     const shuf = $('#fy-shuffle');
     if (shuf) shuf.onclick = () => { feed = { mode: 'feed', keys: buildFeedKeys(), idx: 0 }; renderFeed(); toast('🔀 Neu gemischt'); };
     document.querySelectorAll('#fy-chips [data-fy]').forEach(el => el.onclick = () => {
@@ -2258,6 +2324,7 @@
       ? `noch ${reelsIn(INBOX).length} unsortiert`
       : (sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles');
     sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
+    if (feed.mode === 'sort' && feed.keys.length && db.local.sortPos !== feed.keys[feed.idx]) { db.local.sortPos = feed.keys[feed.idx]; saveDb(); }
   }
   window.addEventListener('keydown', e => {
     if (route().name !== 'fy' || $('#sheet').classList.contains('open') || !deck) return;

@@ -63,6 +63,12 @@ Die App sucht sich `saved_posts.html` selbst aus der ZIP. Alle Beiträge kommen 
 - **runter wischen:** zurück
 - **Am PC:** Zahlentasten **1–9, 0** ordnen direkt in die Collection an dieser Stelle ein.
 
+**Reihenfolge:** Sortiert wird chronologisch nach Beitrag-Nr (so wie im Sheet). Unter jedem Reel steht #Nr und das Speicherdatum. Oben im Sortier-Modus:
+- **⬆️ Alt → Neu / ⬇️ Neu → Alt:** Richtung umschalten. Das aktuelle Reel bleibt dabei stehen, die App merkt sich deine Wahl.
+- **# Springen:** zu einer bestimmten Beitrag-Nr, z. B. dort weitermachen, wo du im Sheet aufgehört hast. Ist die Nummer schon sortiert, geht es beim nächsten unsortierten Beitrag weiter.
+- **Weitermachen:** Öffnest du Sortieren erneut, geht es dort weiter, wo du aufgehört hast. Mit „Von vorne“ im Hinweis startest du wieder beim ersten unsortierten Beitrag (z. B. für übersprungene).
+- Reels, die du später über „Teilen“ dazugibst, haben keine Beitrag-Nr und kommen hinter alle nummerierten.
+
 **Schon teilweise sortiert? Sortierstand aus dem Sheet übernehmen:** Im Google Sheet **Datei → Herunterladen → Microsoft Excel (.xlsx)** wählen. In ReelSafe unter ⚙️ → **Sortierstand aus Sheet übernehmen** die Datei laden (oder die Datei ins Fenster ziehen bzw. am Handy an ReelSafe teilen) (direkt nach dem Export-Import gibt es dafür auch einen Knopf). Bereits sortierte Beiträge landen sofort in ihren Collections, „Trash“ im Trash, „Offen“ in Unsortiert. Kategorien, die es noch nicht gibt, legt die App an. Was du in der App schon sortiert hast, wird nicht überschrieben. Die Reihenfolge ist egal: erst Export, dann Sheet, oder umgekehrt. Eine .csv-Datei oder direkt eingefügte Zeilen gehen auch.
 
 **Später einen neueren Export laden?** Einfach wieder die Datei wählen. Nur neue Beiträge kommen in Unsortiert, alles bereits Sortierte bleibt, wie es ist.
