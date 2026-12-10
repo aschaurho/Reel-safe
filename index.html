@@ -286,6 +286,7 @@
       .input, textarea.input, .search input { font-size: 16px; }
       textarea.paste-box { font-size: 16px; }
     }
+    .ig-path { font-size: 13px; color: #c3cad9; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; line-height: 1.6; }
     .ios-install { display: flex; gap: 10px; align-items: flex-start; }
     .ios-install .share-ico { display: inline-flex; width: 22px; height: 22px; border: 1.5px solid currentColor; border-radius: 5px; align-items: center; justify-content: center; font-size: 12px; vertical-align: -5px; margin: 0 2px; }
     .paste-bar { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 12px; border-radius: var(--radius); background: var(--surface); border: 1px dashed var(--line-strong); color: var(--text); }
@@ -346,7 +347,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.2';
+  const APP_VERSION = '2.2.1';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -1785,8 +1786,17 @@
     return `
       <div class="steps">
         <div class="step"><span class="step-num">1</span><div><b>Gespeicherte bei Instagram anfordern</b> <span class="hint">· ca. 1 Minute</span><div class="hint">Nur „Gespeichert“ anhaken · Format HTML · gesamter Zeitraum</div></div></div>
-        <a class="btn primary block js-request" href="${META_EXPORT_URL}" target="_blank" rel="noopener">Instagram-Export anfordern ↗</a>
-        ${req ? `<div class="notice info" style="margin:8px 0 0">📬 Angefordert ${timeAgo(req)}. Meta schickt dir eine Mail – meist innerhalb von Minuten bis wenigen Stunden.</div>` : ''}
+        ${IS_IOS ? `
+        <a class="btn primary block js-open-ig" href="instagram://app">Instagram-App öffnen ↗</a>
+        <div class="ig-path">Dort: <b>Profil</b> → <b>☰</b> → <b>Kontencenter</b> <span class="hint">(neu: „Meta-Konto“)</span> → <b>Deine Informationen und Berechtigungen</b> → <b>Informationen exportieren</b> → <b>Export erstellen</b> → <b>Auf Gerät exportieren</b></div>
+        <div class="toolbar" style="margin:8px 0 0">
+          <a class="btn small js-request" href="${META_EXPORT_URL}" target="_blank" rel="noopener" style="flex:1">🌐 Im Browser öffnen</a>
+          <button class="btn small js-copy-export-url" type="button" style="flex:1">🔗 Link kopieren</button>
+        </div>
+        <p class="hint" style="margin:6px 2px 0">Im Browser musst du dich bei Instagram anmelden. Klappt der Knopf nicht: Link kopieren und in Safari einfügen.</p>`
+        : `<a class="btn primary block js-request" href="${META_EXPORT_URL}" target="_blank" rel="noopener">Instagram-Export anfordern ↗</a>`}
+        ${req ? `<div class="notice info" style="margin:8px 0 0">📬 Angefordert ${timeAgo(req)}. Meta schickt dir eine Mail – meist innerhalb von Minuten bis wenigen Stunden, selten länger.</div>`
+              : `<button class="btn small block js-mark-requested" type="button" style="margin-top:8px">✔︎ Habe ich angefordert</button>`}
         <div class="step" style="margin-top:12px"><span class="step-num">2</span><div><b>Datei laden</b><div class="hint">Die ZIP aus der Mail direkt – ohne Entpacken</div></div></div>
         <label class="btn green block">📥 ZIP / Datei laden<input type="file" class="js-export-file" accept=".zip,.html,.htm,.json,application/zip,application/x-zip-compressed,text/html,application/json" hidden></label>
         <details style="margin-top:8px"><summary>Schritt für Schritt erklärt</summary>${exportHowToHtml()}</details>
@@ -1874,8 +1884,24 @@
         handleExportFile(file);
       };
     });
+    const markRequested = () => { db.local.requestedAt = Date.now(); saveDb(); };
     document.querySelectorAll('.js-request').forEach(link => {
-      link.onclick = () => { db.local.requestedAt = Date.now(); saveDb(); setTimeout(render, 500); };
+      // Kein sofortiges Neuzeichnen: erst wenn du zurück in der App bist (sonst stört es das Öffnen)
+      link.onclick = () => { markRequested(); };
+    });
+    document.querySelectorAll('.js-mark-requested').forEach(btn => {
+      btn.onclick = () => { markRequested(); toast('📬 Gemerkt – jetzt auf die Mail von Meta warten'); render(); };
+    });
+    document.querySelectorAll('.js-copy-export-url').forEach(btn => {
+      btn.onclick = () => copyText(META_EXPORT_URL, '🔗 Link kopiert – in Safari einfügen und öffnen');
+    });
+    document.querySelectorAll('.js-open-ig').forEach(link => {
+      link.onclick = () => {
+        // Ist Instagram nicht installiert, bleibt die Seite sichtbar → Hinweis
+        setTimeout(() => {
+          if (!document.hidden) toast('Instagram-App nicht geöffnet? Nutze „Im Browser öffnen“ oder „Link kopieren“.');
+        }, 1800);
+      };
     });
   }
   function showImportResult(res) {
@@ -2863,6 +2889,7 @@
   document.addEventListener('visibilitychange', () => {
     if (!IS_IOS || IS_PREVIEW) return;
     if (document.hidden) { lastHiddenAt = Date.now(); return; }
+    if (route().name === 'home' || route().name === 'settings') { if (!$('#sheet').classList.contains('open')) render(); }
     const r = route().name;
     if (lastHiddenAt && Date.now() - lastHiddenAt > 2000 && (r === 'home' || r === 'c') && !$('#sheet').classList.contains('open')) {
       toast('Reel-Link kopiert?', { label: '📋 Einfügen', fn: () => addFromClipboard(false) });
