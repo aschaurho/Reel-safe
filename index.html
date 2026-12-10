@@ -33,6 +33,7 @@
       --safe-bottom: env(safe-area-inset-bottom, 0px);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    [hidden] { display: none !important; }
     html, body { margin: 0; height: 100%; }
     body {
       font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -347,7 +348,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.2.2';
+  const APP_VERSION = '2.3';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -394,6 +395,22 @@
       }
     };
   }
+  function parseDb(raw) {
+    try {
+      if (!raw) return null;
+      const p = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!p || !p.local) return null;
+      const d = defaultDb();
+      return {
+        settings: { ...d.settings, ...(p.settings || {}) },
+        sheet: { ...d.sheet, ...(p.sheet || {}) },
+        local: { ...d.local, ...(p.local || {}) },
+        savedAt: Number(p.savedAt) || 0
+      };
+    } catch (_) {
+      return null;
+    }
+  }
   function loadDb() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
@@ -415,13 +432,145 @@
     setTimeout(() => { try { mergeSheetProgress(db.sheet.reels, null); db.sheet.reels = []; saveDb(); render(); } catch (_) {} }, 0);
   }
   let storageWarned = false;
-  function saveDb() {
-    try {
-      localStorage.setItem(STORE_KEY, JSON.stringify(db));
-    } catch (e) {
-      if (!storageWarned) { storageWarned = true; toast('⚠️ Speichern fehlgeschlagen – Speicher voll oder blockiert'); }
+  let saveFailed = false;   // letzter Schreibversuch gescheitert (z. B. iPhone-Limit ~5 MB)
+  let dataRev = 0;          // zählt jede Datenänderung → Cache für getReels()/getCollections()
+  let saveTimer = 0;
+  // Leere/abgeleitete Felder lokaler Reels nicht speichern (werden beim Lesen als '' / 0 behandelt)
+  const REEL_DEFAULTS = { note: '', creator: '', sortedAt: 0, implemented: false };
+  function compactReplacer(k, v) {
+    if (this && typeof this.key === 'string' && 'collection' in this) {
+      if (k === 'savedText' && (this.savedAt || !v)) return undefined;
+      if (k in REEL_DEFAULTS && v === REEL_DEFAULTS[k]) return undefined;
+    }
+    return v;
+  }
+  // ---- Hauptspeicher: IndexedDB (viel mehr Platz als localStorage – am iPhone nur ~2,5 Mio. Zeichen) ----
+  // localStorage bleibt eine Kopie, solange sie hineinpasst (Rückfall, falls IndexedDB fehlt).
+  const IDB_NAME = 'reelsafe', IDB_STORE = 'kv', IDB_KEY = 'db';
+  let idbConn = null;       // geöffnete Datenbank (null = nicht verfügbar → nur localStorage)
+  function idbOpen() {
+    return new Promise(resolve => {
+      if (!window.indexedDB) return resolve(null);
+      let done = false;
+      const finish = v => { if (!done) { done = true; resolve(v); } };
+      setTimeout(() => finish(null), 3000);   // hängt IndexedDB (alte Safari-Fehler), nicht blockieren
+      try {
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = () => { try { req.result.createObjectStore(IDB_STORE); } catch (_) {} };
+        req.onsuccess = () => finish(req.result);
+        req.onerror = () => finish(null);
+        req.onblocked = () => finish(null);
+      } catch (_) { finish(null); }
+    });
+  }
+  function idbGet() {
+    return new Promise(resolve => {
+      try {
+        const r = idbConn.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(IDB_KEY);
+        r.onsuccess = () => resolve(r.result || null);
+        r.onerror = () => resolve(null);
+      } catch (_) { resolve(null); }
+    });
+  }
+  function idbPut(json) {
+    return new Promise(resolve => {
+      try {
+        const tx = idbConn.transaction(IDB_STORE, 'readwrite');
+        tx.objectStore(IDB_STORE).put(json, IDB_KEY);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = tx.onabort = () => resolve(false);
+      } catch (_) { resolve(false); }
+    });
+  }
+  function idbClear() {
+    if (!idbConn) return;
+    try { idbConn.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete(IDB_KEY); } catch (_) {}
+  }
+  // Beim Start: Daten aus IndexedDB holen (oder die bisherigen aus localStorage dorthin umziehen)
+  async function initStorage() {
+    if (IS_PREVIEW) return;   // Vorschau auf claude.ai: nur localStorage
+    idbConn = await idbOpen();
+    if (!idbConn) return;
+    const fromIdb = parseDb(await idbGet());
+    let fromLs = null;
+    try { fromLs = parseDb(localStorage.getItem(STORE_KEY)); } catch (_) {}
+    if (fromIdb && !(fromLs && fromLs.savedAt >= fromIdb.savedAt)) {
+      db = fromIdb;
+      dataRev++;
+    } else if (fromLs || db.local.reels.length) {
+      writeDb();   // Umzug: localStorage → IndexedDB
     }
   }
+  // ---- Sofort-Protokoll: Wisch-Entscheidungen klein in localStorage, bis der große Speicherstand sicher geschrieben ist ----
+  const JOURNAL_KEY = 'reelsafe_journal';
+  let journal = {};
+  try { journal = JSON.parse(localStorage.getItem(JOURNAL_KEY) || '{}') || {}; } catch (_) { journal = {}; }
+  let journalSeq = Date.now();
+  function persistJournal() {
+    try {
+      if (Object.keys(journal).length) localStorage.setItem(JOURNAL_KEY, JSON.stringify(journal));
+      else localStorage.removeItem(JOURNAL_KEY);
+    } catch (_) {}
+  }
+  function journalAdd(key, entry) { entry.s = ++journalSeq; journal[key] = entry; persistJournal(); }
+  function journalDone(upTo) {
+    let changed = false;
+    Object.keys(journal).forEach(k => { if ((journal[k].s || 0) <= upTo) { delete journal[k]; changed = true; } });
+    if (changed) persistJournal();
+  }
+  function applyJournal() {
+    const keys = Object.keys(journal);
+    if (!keys.length) return;
+    keys.forEach(k => {
+      const e = journal[k];
+      if (k === '_pos') db.local.sortPos = e.p;
+      else if (e && typeof e.c === 'string') applyReelCollection(k, e.c, e.t);
+    });
+    dataRev++;
+    writeDb();
+  }
+  let idbFailWarned = false;
+  function writeDb() {
+    clearTimeout(saveTimer); saveTimer = 0;
+    db.savedAt = Date.now();
+    const upTo = journalSeq;
+    const json = JSON.stringify(db, compactReplacer);
+    let lsOk = false;
+    try { localStorage.setItem(STORE_KEY, json); lsOk = true; journalDone(upTo); }
+    catch (e) {
+      // passt nicht (mehr) in localStorage: alte Kopie entfernen, damit sie nicht veraltet
+      try { localStorage.removeItem(STORE_KEY); } catch (_) {}
+    }
+    if (idbConn) {
+      idbPut(json).then(ok => {
+        if (ok) { saveFailed = false; storageWarned = false; idbFailWarned = false; journalDone(upTo); return; }
+        if (!lsOk) {
+          saveFailed = true;
+          if (!idbFailWarned) { idbFailWarned = true; toast('⚠️ Speichern fehlgeschlagen – Gerätespeicher voll? Bitte ⚙️ → Sicherung speichern!'); }
+        }
+      });
+      saveFailed = false;
+      return true;
+    }
+    if (lsOk) { saveFailed = false; storageWarned = false; return true; }
+    saveFailed = true;
+    if (!storageWarned) { storageWarned = true; toast('⚠️ Speichern fehlgeschlagen – Speicher voll. Bitte ⚙️ → Sicherung speichern!'); }
+    return false;
+  }
+  // saveDb() schreibt sofort; saveDb({defer:true}) sammelt häufige Änderungen (Wischen im Stapel)
+  // und schreibt gebündelt – ein 3-MB-JSON pro Wisch kostet am Handy 150+ ms.
+  function saveDb(opts) {
+    dataRev++;
+    if (!(opts && opts.defer)) return writeDb();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(writeDb, 1500);
+    return true;
+  }
+  // Nur UI-Zustand geändert (Position, Hinweise …): speichern, aber Reel-Cache behalten
+  function saveUi() { clearTimeout(saveTimer); saveTimer = setTimeout(writeDb, 1500); }
+  function flushDb() { if (saveTimer) writeDb(); }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushDb(); });
+  window.addEventListener('pagehide', flushDb);
   // Browser bitten, die Daten nicht automatisch zu löschen
   if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(() => {}); }
 
@@ -662,9 +811,15 @@
 
   // Nach jedem Sheet-Update: neue Reels, die jetzt im Sheet stehen, nicht doppelt führen
   function afterSheetUpdate(reels) {
-    const inSheet = new Set(reels.map(r => r.key));
+    const bySheet = new Map(reels.map(r => [r.key, r]));
     const before = db.local.reels.length;
-    db.local.reels = db.local.reels.filter(r => !inSheet.has(r.key));
+    db.local.reels = db.local.reels.filter(r => {
+      const s = bySheet.get(r.key);
+      if (!s) return true;
+      // In der App schon einsortiert → als Override behalten statt verwerfen
+      if (r.collection && r.collection !== INBOX && r.collection !== collectionKeyFromSheet(s.category) && !db.local.overrides[r.key]) db.local.overrides[r.key] = r.collection;
+      return false;
+    });
     reels.forEach(r => {
       if (db.local.overrides[r.key] && db.local.overrides[r.key] === collectionKeyFromSheet(r.category)) delete db.local.overrides[r.key];
     });
@@ -700,7 +855,7 @@
   // Kategorie → Collection, Trash → Trash, Offen/leer → Unsortiert.
   // Was in der App schon sortiert ist, hat Vorrang (wird nicht überschrieben).
   function mergeSheetProgress(reels, cats) {
-    if (cats && cats.length) db.sheet.categories = cats;
+    if (cats && cats.length) { db.sheet.categories = cats; dataRev++; }   // Cache ungültig, bevor getCollections() liest
     const byKey = new Map(db.local.reels.map(r => [r.key, r]));
     const colKeys = new Set(getCollections().map(c => c.key));
     const res = { rows: reels.length, cats: cats ? cats.length : 0, assigned: 0, trash: 0, open: 0, added: 0, kept: 0, newCols: 0,
@@ -1015,12 +1170,16 @@
     return results;
   }
 
+  let postCountMemo = new WeakMap();   // pro Import neu: Element → Anzahl Beiträge darin
   function countUniquePostUrls(el) {
+    const hit = postCountMemo.get(el);
+    if (hit !== undefined) return hit;
     const urls = new Set();
     el.querySelectorAll('a[href*="instagram.com"]').forEach(link => {
       const clean = normalizeInstagramUrl(link.getAttribute('href') || '');
       if (clean) urls.add(clean);
     });
+    postCountMemo.set(el, urls.size);
     return urls.size;
   }
 
@@ -1032,7 +1191,7 @@
     // 2) Sonst hochwandern, solange der Container genau EINEN (eindeutigen) Beitrag enthält.
     //    Der deutsche Export ist tief verschachtelt (Tabellen) -> bis zu 15 Ebenen.
     let curr = anchor.parentElement;
-    let best = curr || anchor;
+    let best = anchor;   // nicht blind den Elternknoten nehmen – der kann alle Beiträge enthalten
     for (let depth = 0; depth < 15 && curr && curr.tagName !== 'BODY'; depth++) {
       if (countUniquePostUrls(curr) !== 1) break;
       best = curr;
@@ -1067,6 +1226,7 @@
   function parseHtmlExport(htmlText) {
     const parser = new DOMParser();
     const doc = parser.parseFromString(htmlText, 'text/html');
+    postCountMemo = new WeakMap();
     const anchors = Array.from(doc.querySelectorAll('a[href*="instagram.com"]'));
     const seen = new Set();
     const extracted = [];
@@ -1187,8 +1347,8 @@
       known.add(ig.key);
       added++;
     });
-    saveDb();
-    return { total: items.length, added, updated };
+    const saved = saveDb();
+    return { total: items.length, added, updated, saved };
   }
 
   // Deine Kanäle (aus dem Reel Sorter) als Vorlage
@@ -1237,7 +1397,16 @@
     if (k === 'trash') return TRASH;
     return k;
   }
-  function getReels() {
+  // Abgeleitete Liste nur neu bauen, wenn sich Daten geändert haben (dataRev) – vorher O(n) pro findReel()
+  let reelCache = null;
+  function reelData() {
+    if (reelCache && reelCache.rev === dataRev && reelCache.db === db) return reelCache;
+    const list = buildReels();
+    reelCache = { rev: dataRev, db, list, byKey: new Map(list.map(r => [r.key, r])), cols: null, inbox: null, hay: null };
+    return reelCache;
+  }
+  function getReels() { return reelData().list.slice(); }
+  function buildReels() {
     const out = [];
     const seen = new Set();
     db.sheet.reels.forEach(r => {
@@ -1260,8 +1429,12 @@
     });
     return out;
   }
-  function getCollections(reels) {
-    reels = reels || getReels();
+  function getCollections() {
+    const d = reelData();
+    if (!d.cols) d.cols = buildCollections(d.list);
+    return d.cols.slice();
+  }
+  function buildCollections(reels) {
     const map = new Map();
     const add = (name, emoji, desc, src) => {
       const key = looseKey(name);
@@ -1305,20 +1478,33 @@
     const c = (cols || getCollections()).find(x => x.key === key);
     return c ? { emoji: c.emoji, name: c.name } : { emoji: '📥', name: 'Inbox' };
   }
-  function findReel(key) { return getReels().find(r => r.key === key); }
+  function findReel(key) { return reelData().byKey.get(key); }
+  function inboxCount() {
+    const d = reelData();
+    if (d.inbox == null) {
+      const valid = new Set(getCollections().map(c => c.key));
+      d.inbox = d.list.filter(r => r.collection === INBOX || (r.collection !== TRASH && !valid.has(r.collection))).length;
+    }
+    return d.inbox;
+  }
 
   function setReelCollection(reelKey, collectionKey) {
+    const t = collectionKey === INBOX ? 0 : Date.now();
+    applyReelCollection(reelKey, collectionKey, t);
+    journalAdd(reelKey, { c: collectionKey, t });   // sofort gesichert, auch wenn die App gleich geschlossen wird
+    saveDb({ defer: true });
+  }
+  function applyReelCollection(reelKey, collectionKey, t) {
     const local = db.local.reels.find(r => r.key === reelKey);
     if (local) {
       local.collection = collectionKey;
-      local.sortedAt = collectionKey === INBOX ? 0 : Date.now();
+      local.sortedAt = t || 0;
     } else {
       const sheetReel = db.sheet.reels.find(r => r.key === reelKey);
       if (!sheetReel) return;
       if (collectionKeyFromSheet(sheetReel.category) === collectionKey) delete db.local.overrides[reelKey];
       else db.local.overrides[reelKey] = collectionKey;
     }
-    saveDb();
   }
   function createCollection(name, emoji) {
     name = String(name || '').trim();
@@ -1516,15 +1702,34 @@
     $('#btn-sync').onclick = () => syncSheet(false);
     $('#btn-settings').onclick = () => go('#/settings');
 
+    $('#view').innerHTML = `
+      <label class="search">
+        <span>🔎</span>
+        <input id="search" type="search" placeholder="Suchen: Account, Notiz, #Nr …" value="${esc(searchQuery)}" autocomplete="off" enterkeyhint="search">
+        <button id="search-clear" class="icon-btn" style="width:30px;height:30px;font-size:14px" aria-label="Suche leeren" ${searchQuery ? '' : 'hidden'}>✕</button>
+      </label>
+      <div id="home-body"></div>`;
+    renderHomeBody();
+    // Eingabefeld bleibt bestehen (kein Neuaufbau pro Taste → IME/Autokorrektur & Tastatur bleiben stabil)
+    const input = $('#search');
+    let t = 0;
+    const update = () => { clearTimeout(t); t = setTimeout(() => { listLimit = PAGE_SIZE; renderHomeBody(); }, 120); };
+    input.oninput = e => {
+      searchQuery = input.value;
+      $('#search-clear').hidden = !searchQuery;
+      if (!e.isComposing) update();
+    };
+    input.addEventListener('compositionend', () => { searchQuery = input.value; update(); });
+    $('#search-clear').onclick = e => { e.preventDefault(); searchQuery = ''; input.value = ''; e.currentTarget.hidden = true; renderHomeBody(); input.focus(); };
+  }
+  function renderHomeBody() {
+    const host = $('#home-body');
+    if (!host) return;
     const reels = getReels();
     const cols = getCollections(reels);
     const visible = reels.filter(r => r.collection !== TRASH);
     let html = `
-      <label class="search">
-        <span>🔎</span>
-        <input id="search" type="search" placeholder="Suchen: Account, Notiz, #Nr …" value="${esc(searchQuery)}" autocomplete="off" enterkeyhint="search">
-        ${searchQuery ? '<button id="search-clear" class="icon-btn" style="width:30px;height:30px;font-size:14px" aria-label="Suche leeren">✕</button>' : ''}
-      </label>
+      ${saveFailed ? '<div class="notice"><b>⚠️ Speicher voll:</b> Änderungen werden nicht mehr gespeichert. Bitte ⚙️ → Sicherung speichern.</div>' : ''}
       <div class="status-line">${syncStatusHtml()}</div>
       ${(() => { const ac = accessState(); return ac.status === 'trial' ? `<button class="trial-bar${ac.daysLeft <= 3 ? ' soon' : ''}" id="btn-trial">⏳ Testphase: noch <b>${ac.daysLeft} ${ac.daysLeft === 1 ? 'Tag' : 'Tage'}</b> · Pläne ansehen ›</button>` : ''; })()}`;
 
@@ -1534,7 +1739,7 @@
       html += results.length
         ? `<div class="list">${results.slice(0, listLimit).map((r, i) => reelCardHtml(r, i, cols, true)).join('')}</div>${moreButtonHtml(results.length)}`
         : `<div class="empty"><div class="big">🤷</div>Nichts gefunden.</div>`;
-      $('#view').innerHTML = html;
+      host.innerHTML = html;
       bindCards(results, `Suche: ${searchQuery}`);
     } else {
       if (reels.length === 0) {
@@ -1573,7 +1778,7 @@
       html += `<button class="tile add" id="btn-new-col"><div><div class="emoji">＋</div><div class="name" style="margin-top:6px">Neue Collection</div></div></button>`;
       html += `</div>`;
       if (visible.length) html += `<div class="hint" style="margin:14px 2px 0">Insgesamt ${visible.length} Reels in ${cols.length} Collections.</div>`;
-      $('#view').innerHTML = html;
+      host.innerHTML = html;
       document.querySelectorAll('[data-col]').forEach(el => el.onclick = () => go('#/c/' + encodeURIComponent(el.dataset.col)));
       $('#btn-new-col').onclick = () => openNewCollectionSheet(key => { if (key) go('#/c/' + encodeURIComponent(key)); });
       const bfy = $('#btn-fy'); if (bfy) bfy.onclick = openFeed;
@@ -1585,15 +1790,6 @@
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
     }
 
-    const input = $('#search');
-    input.oninput = () => {
-      searchQuery = input.value;
-      listLimit = PAGE_SIZE;
-      const pos = input.selectionStart;
-      renderHome();
-      const again = $('#search'); again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {}
-    };
-    const clr = $('#search-clear'); if (clr) clr.onclick = e => { e.preventDefault(); searchQuery = ''; renderHome(); };
   }
 
   function searchReels(q, reels, cols) {
@@ -1601,13 +1797,19 @@
     const exactNrs = raw.filter(t => /^#\d+$/.test(t)).map(t => Number(t.slice(1)));  // "#51" = genau Beitrag 51
     const terms = raw.filter(t => !/^#\d+$/.test(t)).map(t => t.replace(/^#/, ''));
     const names = new Map(cols.map(c => [c.key, `${c.name} ${c.sheetName}`.toLowerCase()]));
+    const d = reelData();
+    if (!d.hay) d.hay = new Map();   // Suchtext je Reel einmal pro Datenstand bauen statt pro Tastendruck
     return sortReels(reels.filter(r => {
       if (exactNrs.length && !exactNrs.includes(r.nr)) return false;
-      const hay = [
-        r.creator, '@' + r.creator, r.note, r.key, r.orig, r.added,
-        r.nr ? `beitrag ${r.nr} ${r.nr}` : '',
-        names.get(r.collection) || (r.collection === INBOX ? 'inbox offen' : '')
-      ].join(' ').toLowerCase();
+      let hay = d.hay.get(r.key);
+      if (hay === undefined) {
+        hay = [
+          r.creator, '@' + r.creator, r.note, r.key, r.orig, r.added,
+          r.nr ? `beitrag ${r.nr} ${r.nr}` : '',
+          names.get(r.collection) || (r.collection === INBOX ? 'inbox offen' : '')
+        ].join(' ').toLowerCase();
+        d.hay.set(r.key, hay);
+      }
       return terms.every(t => hay.includes(t));
     }));
   }
@@ -1910,6 +2112,7 @@
     openSheet(`
       <h3>✅ Export geladen <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
       <p style="color:#c3cad9; margin:0 0 12px">${res.total} Beiträge in der Datei · <b>${res.added} neu</b> in Unsortiert${res.updated ? ` · ${res.updated} waren schon da (Sortierung bleibt)` : ''}.</p>
+      ${res.saved === false ? '<div class="notice"><b>⚠️ Nicht dauerhaft gespeichert:</b> Der App-Speicher ist voll. Nach dem Schließen wäre alles weg – bitte unter ⚙️ eine Sicherung speichern.</div>' : ''}
       ${!hasCols ? `<div class="notice info">Du hast noch keine Collections. Sollen deine Kanäle aus dem Reel Sorter angelegt werden?<br><span class="hint">${CHANNEL_PRESET.map(c => c[0] + ' ' + c[1]).join(' · ')}</span></div>
         <button class="btn green block" id="imp-preset" style="margin-bottom:8px">Meine Kanäle anlegen</button>` : ''}
       <label class="btn block" style="margin-bottom:8px">📊 Sortierstand aus Sheet dazuladen<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
@@ -2036,7 +2239,7 @@
     const lbl = collectionLabel(r.collection, cols);
     return `
       <div class="fy-text">
-        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}${r.nr ? ` <span>· #${r.nr}</span>` : ''}</div>
+        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}${r.nr ? ` <span>· #${esc(r.nr)}</span>` : ''}</div>
         <div class="fy-col">${feed && feed.mode === 'sort' && r.collection === INBOX && (r.orig || '').split(' ')[0]
           ? `📅 ${esc((r.orig || '').split(' ')[0])}`
           : `${esc(lbl.emoji)} ${esc(lbl.name)}`}</div>
@@ -2203,7 +2406,8 @@
       return;
     }
     deck.busy = true;
-    const old = deck.cur, inn = deck.spare;
+    const d = deck;                         // Stapel kann während der Animation neu aufgebaut werden (Rückgängig, Springen …)
+    const old = d.cur, inn = d.spare;
     silenceCard(old);                       // Ton der alten Karte sofort aus
 
     if (dir === 1) {
@@ -2230,6 +2434,7 @@
       old.style.opacity = '0.55';
     }
     setTimeout(() => {
+      if (deck !== d) return;              // veraltet → nichts am neuen Stapel verändern
       inn.classList.remove('anim');
       inn.style.zIndex = '';
       old.className = 'fy-card is-next';
@@ -2263,7 +2468,7 @@
       const r = findReel(key);
       const info = deck.cur.querySelector('.fy-info');
       if (r && info) info.innerHTML = feedInfoHtml(r, getCollections());
-      if (feed.mode === 'sort') setTimeout(() => toast(reelsIn(INBOX).length ? 'Ende erreicht – übersprungene sind noch in Unsortiert' : 'Alles sortiert 🎉'), 900);
+      if (feed.mode === 'sort') setTimeout(() => toast(inboxCount() ? 'Ende erreicht – übersprungene sind noch in Unsortiert' : 'Alles sortiert 🎉'), 900);
     }
   }
   // Zahlentaste 1–9, 0 → direkt in die Collection an dieser Stelle
@@ -2366,10 +2571,10 @@
     const cols = getCollections();
     const sel = feedSelection(cols);
     const what = feed.mode === 'sort'
-      ? `noch ${reelsIn(INBOX).length} unsortiert`
+      ? `noch ${inboxCount()} unsortiert`
       : (sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles');
     sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
-    if (feed.mode === 'sort' && feed.keys.length && db.local.sortPos !== feed.keys[feed.idx]) { db.local.sortPos = feed.keys[feed.idx]; saveDb(); }
+    if (feed.mode === 'sort' && feed.keys.length && db.local.sortPos !== feed.keys[feed.idx]) { db.local.sortPos = feed.keys[feed.idx]; journalAdd('_pos', { p: db.local.sortPos }); saveUi(); }
   }
   window.addEventListener('keydown', e => {
     if (route().name !== 'fy' || $('#sheet').classList.contains('open') || !deck) return;
@@ -2430,19 +2635,20 @@
   // Reel speichern (aus "Teilen" oder per ＋)
   function openAddSheet(prefillUrl, prefillCreator) {
     let selected = INBOX;
-    const draw = (url, creator, note) => {
-      const cols = getCollections();
+    const noticeFor = url => {
       const ig = parseIgUrl(url);
       const existing = ig ? findReel(ig.key) : null;
-      let notice = '';
-      if (existing) {
-        const lbl = collectionLabel(existing.collection, cols);
-        notice = `<div class="notice">Dieses Reel ist schon gespeichert – in <b>${esc(lbl.emoji)} ${esc(lbl.name)}</b>${existing.nr ? ` (#${existing.nr})` : ''}. Wählst du unten eine Collection, wird es dorthin verschoben.</div>`;
-        if (selected === INBOX && existing.collection !== INBOX) selected = existing.collection;
-      }
+      if (!existing) return '';
+      const lbl = collectionLabel(existing.collection);
+      if (selected === INBOX && existing.collection !== INBOX) selected = existing.collection;
+      return `<div class="notice">Dieses Reel ist schon gespeichert – in <b>${esc(lbl.emoji)} ${esc(lbl.name)}</b>${existing.nr ? ` (#${esc(existing.nr)})` : ''}. Wählst du unten eine Collection, wird es dorthin verschoben.</div>`;
+    };
+    const draw = (url, creator, note) => {
+      const cols = getCollections();
+      const notice = noticeFor(url);
       openSheet(`
         <h3>Reel speichern <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
-        ${notice}
+        <div id="add-notice">${notice}</div>
         <label class="field"><span>Instagram-Link</span><span style="display:flex; gap:8px"><input class="input" id="add-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(url || '')}" style="flex:1"><button class="btn" id="add-paste" type="button" title="Aus Zwischenablage einfügen" aria-label="Aus Zwischenablage einfügen">📋</button></span></label>
         <div class="field"><span>Collection</span></div>
         <div class="chips" id="add-chips">${collectionChipsHtml(selected, cols, true)}</div>
@@ -2459,7 +2665,11 @@
         openNewCollectionSheet(key => { if (key) selected = key; draw(...fields); });
       };
       let pasting = false;   // Tipp auf 📋: Feld nicht vorher neu aufbauen (sonst geht der Tipp verloren)
-      $('#add-url').onchange = () => { if (!pasting) draw(...readFields()); };
+      // Nur den Hinweis aktualisieren – kein Neuaufbau des Formulars (sonst geht der nächste Tipp, z. B. auf „Speichern“, verloren)
+      $('#add-url').oninput = () => {
+        $('#add-notice').innerHTML = noticeFor($('#add-url').value);
+        document.querySelectorAll('#add-chips [data-chip]').forEach(el => el.classList.toggle('active', el.dataset.chip === selected));
+      };
       $('#add-paste').onpointerdown = () => { pasting = true; };
       $('#add-paste').onclick = async e => {
         e.preventDefault();
@@ -2828,10 +3038,21 @@
         try {
           const data = JSON.parse(reader.result);
           if (!['reelsafe', 'reel-vault'].includes(data.app) || !data.local) throw new Error();
+          const keepTrial = db.local.trialStart, keepLicense = db.local.license;
           db.local = { ...defaultDb().local, ...data.local };
+          // Testphase: der frühere Beginn zählt; Lizenz nur übernehmen, wenn die Signatur stimmt (recheckLicense)
+          const trials = [keepTrial, Number(data.local.trialStart) || 0].filter(Boolean);
+          db.local.trialStart = trials.length ? Math.min(...trials) : 0;
+          db.local.license = (data.local.license && data.local.license.key) ? { key: String(data.local.license.key) } : keepLicense;
+          // Fremde Sicherung: nur echte Instagram-Links, Zahlen als Zahlen (sonst javascript:-URL im iframe/href)
+          db.local.reels = (Array.isArray(db.local.reels) ? db.local.reels : []).flatMap(r => {
+            const ig = r && parseIgUrl(r.url || '');
+            return ig && ig.key === r.key ? [{ ...r, url: ig.url, nr: Number(r.nr) || 0, savedAt: Number(r.savedAt) || 0, addedAt: Number(r.addedAt) || 0, sortedAt: Number(r.sortedAt) || 0 }] : [];
+          });
           if (data.settings) db.settings = { ...db.settings, ...data.settings };
           saveDb();
           toast('✅ Sicherung geladen');
+          recheckLicense();
           syncSheet(true);
           render();
         } catch (_) {
@@ -2844,6 +3065,8 @@
     if (inst) inst.onclick = async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; render(); };
     $('#set-reset').onclick = () => askConfirm('Wirklich alle App-Daten löschen? Das Google Sheet bleibt unverändert.', 'Alles löschen', () => {
       try { localStorage.removeItem(STORE_KEY); } catch (_) {}
+      idbClear();
+      journal = {}; persistJournal();
       db = defaultDb();
       toast('Alle App-Daten gelöscht');
       go('#/');
@@ -2951,11 +3174,15 @@
   });
 
   if (!IS_PREVIEW && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/');
-  render();
-  handleIncomingShare();
-  handleSharedFile();
-  recheckLicense();
-  if (!IS_PREVIEW && db.settings.dbUrl && navigator.onLine) syncSheet(true);
+  (async () => {
+    await initStorage();
+    applyJournal();
+    render();
+    handleIncomingShare();
+    handleSharedFile();
+    recheckLicense();
+    if (!IS_PREVIEW && db.settings.dbUrl && navigator.onLine) syncSheet(true);
+  })();
 
   if (!IS_PREVIEW && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

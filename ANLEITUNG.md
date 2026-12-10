@@ -176,5 +176,6 @@ Preise, Testdauer und Kauf-Links stehen in `index.html` ganz oben im Abschnitt `
 - **Trash:** Reels mit „Trash“ blendet die App aus.
 - **Suche:** Sie sucht über Account, Notiz, Collection und Nummer. `#51` findet genau Beitrag 51.
 - **Ansehen:** Mit ‹ › blätterst du durch die Reels. Du kannst auch über die obere oder untere Leiste wischen.
+- **Speicher:** Ab Version 2.3 liegen deine Daten in der Browser-Datenbank (IndexedDB) des Geräts – das reicht auch für viele tausend Reels, auch am iPhone. Beim ersten Start nach dem Update zieht die App die bisherigen Daten automatisch um.
 - **Sicherung:** Unter ⚙️ → 💾 kannst du alles sichern (auch Sicherungen aus dem alten Reel Vault lassen sich einspielen), was nur in der App liegt (neue Reels, eigene Collections, Verschiebungen).
 - **Updates:** Hast du eine neue Version der Dateien, lade sie bei GitHub wieder über **Add file → Upload files** hoch und überschreibe die alten. Wichtig: In `sw.js` die Zahl in der Zeile `const CACHE = 'reelsafe-v8'` hochzählen (v9, v10 …), damit das Handy die neue Version lädt. Bei den Dateien, die du von mir bekommst, ist das schon erledigt.

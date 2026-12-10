@@ -1,32 +1,27 @@
 // ReelSafe – Service Worker
-// - App startet auch ohne Netz
-// - Nimmt geteilte Links und Dateien (z. B. die Instagram-Export-ZIP) aus dem Android-„Teilen“-Menü entgegen
-// Bei Änderungen an der App die Versionsnummer erhöhen, damit Geräte die neue Version laden.
-const CACHE = 'reelsafe-v13';
+// - App startet auch ohne Netz (Netz zuerst, max. 4 s, nur echte App-Seiten werden gecacht)
+// - Nimmt geteilte Links und Dateien aus dem Android-„Teilen“-Menü entgegen
+// Bei Änderungen an der App die Versionsnummer erhöhen.
+const CACHE = 'reelsafe-v14';
 const SHARE_CACHE = 'reelsafe-share';
-const ASSETS = [
-  './',
-  './index.html',
-  './manifest.webmanifest',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png',
-  './apple-touch-icon.png'
-];
+const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
+const APP_PAGE = new URL('./index.html', self.location).href;
+const SCOPE_ROOT = new URL('./', self.location).pathname;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // cache:'reload' → nicht die evtl. 10 Min. alte Kopie aus dem HTTP-Cache übernehmen
+  event.waitUntil(caches.open(CACHE)
+    .then(cache => cache.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))))
+    .then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
-  event.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== SHARE_CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  // Nur eigene alte Caches löschen – *.github.io teilt Cache Storage mit allen anderen Projekten des Accounts
+  event.waitUntil(caches.keys()
+    .then(keys => Promise.all(keys.filter(k => (k.startsWith('reelsafe-v') || k.startsWith('reel-vault-v')) && k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
 });
 
-// Geteilte Inhalte: Datei zwischenspeichern bzw. Link weiterreichen, dann die App öffnen
 async function handleShare(request) {
   const base = new URL('./', self.registration.scope).href;
   try {
@@ -47,33 +42,34 @@ async function handleShare(request) {
   }
 }
 
+// Netz zuerst (für Updates), aber höchstens 4 s warten; nur echte App-Seiten mit Status 200 cachen
+async function appShell(event) {
+  const req = event.request;
+  const path = new URL(req.url).pathname;
+  const isApp = path === SCOPE_ROOT || path === SCOPE_ROOT + 'index.html';
+  const net = fetch(req).then(res => {
+    if (res.ok && isApp) { const copy = res.clone(); event.waitUntil(caches.open(CACHE).then(c => c.put(APP_PAGE, copy))); }
+    return res;
+  });
+  event.waitUntil(net.catch(() => {}));
+  const timeout = new Promise(r => setTimeout(r, 4000, null));
+  try {
+    const res = await Promise.race([net, timeout]);
+    if (res && (res.ok || !isApp)) return res;
+  } catch (_) {}
+  return (await caches.match(APP_PAGE)) || net;
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   const url = new URL(req.url);
-
   if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
     event.respondWith(handleShare(req));
     return;
   }
   if (req.method !== 'GET') return;
-
-  // App-Seite (auch mit ?text=... vom Teilen): erst Netz (für Updates), sonst aus dem Cache
-  if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put('./index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('./index.html'))
-    );
-    return;
-  }
-
-  // Eigene Dateien: aus dem Cache, sonst Netz
+  if (req.mode === 'navigate') { event.respondWith(appShell(event)); return; }
   if (url.origin === self.location.origin) {
     event.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req)));
   }
-  // Alles andere (Instagram, optional Google Sheet) geht direkt ins Netz
 });
