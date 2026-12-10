@@ -12,6 +12,8 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ReelSafe">
+  <meta name="format-detection" content="telephone=no">
   <style>
     :root {
       --bg: #0b0f19;
@@ -279,6 +281,18 @@
     .privacy { margin: 0; padding-left: 18px; font-size: 13px; color: #c3cad9; }
     .privacy li { margin-bottom: 6px; }
 
+    /* iPhone: Eingabefelder mit 16px, sonst zoomt Safari beim Antippen hinein */
+    @supports (-webkit-touch-callout: none) {
+      .input, textarea.input, .search input { font-size: 16px; }
+      textarea.paste-box { font-size: 16px; }
+    }
+    .ios-install { display: flex; gap: 10px; align-items: flex-start; }
+    .ios-install .share-ico { display: inline-flex; width: 22px; height: 22px; border: 1.5px solid currentColor; border-radius: 5px; align-items: center; justify-content: center; font-size: 12px; vertical-align: -5px; margin: 0 2px; }
+    .paste-bar { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 12px; border-radius: var(--radius); background: var(--surface); border: 1px dashed var(--line-strong); color: var(--text); }
+    .paste-bar .big { font-size: 22px; }
+    .paste-bar .t1 { font-weight: 650; font-size: 14px; }
+    .paste-bar .t2 { font-size: 12px; color: var(--muted); }
+
     /* Bottom Sheet */
     .backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.6); opacity: 0; pointer-events: none; transition: opacity 0.18s; }
     .backdrop.open { opacity: 1; pointer-events: auto; }
@@ -332,7 +346,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.1';
+  const APP_VERSION = '2.2';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -355,6 +369,9 @@
   };
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
+  // iPhone/iPad: kein „Teilen an Web-App“ (Apple unterstützt das nicht) → Weg über „Link kopieren“
+  const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const IS_STANDALONE = window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
   const STORE_KEY = 'reel_vault_v1';
   const INBOX = 'inbox';
   const TRASH = 'trash';
@@ -1523,12 +1540,14 @@
         html += `
           <div class="card">
             <h2>👋 Willkommen bei ReelSafe</h2>
+            ${IS_IOS && !IS_STANDALONE && !IS_PREVIEW ? `<div class="notice info" style="margin-bottom:12px">${iosInstallHtml()}</div>` : ''}
             <p>Hol deine gespeicherten Reels zurück: Alle landen in <b>Unsortiert</b> – du sortierst sie per Wischen in deine Collections und schaust sie dir in deinem eigenen For You wieder an. Alles bleibt auf diesem Gerät.</p>
             ${requestStepsHtml()}
             <label class="btn block" style="margin-top:10px">📊 Sortierstand aus Sheet laden<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
           </div>`;
       }
       const inbox = reelsIn(INBOX, reels, cols);
+      if (reels.length) html += pasteBarHtml();
       if (inbox.length) {
         html += `<button class="fy-banner sort" id="btn-sort-inbox">
             <div class="fy-banner-icon">🗂️</div>
@@ -1559,6 +1578,7 @@
       const bfy = $('#btn-fy'); if (bfy) bfy.onclick = openFeed;
       const bsort = $('#btn-sort-inbox'); if (bsort) bsort.onclick = openSort;
       const btr = $('#btn-trial'); if (btr) btr.onclick = () => go('#/pro');
+      const bpl = $('#btn-paste-link'); if (bpl) bpl.onclick = () => addFromClipboard(false);
       bindExportInputs();
       bindSheetInputs();
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
@@ -1652,7 +1672,7 @@
         <div class="list">${list.slice(0, listLimit).map((r, i) => reelCardHtml(r, i, cols, false)).join('')}</div>
         ${moreButtonHtml(list.length)}`;
     } else {
-      html += `<div class="empty"><div class="big">${esc(lbl.emoji)}</div>Noch keine Reels in dieser Collection.<br><br>Teile ein Reel aus Instagram mit „ReelSafe“ oder tippe auf ＋.</div>`;
+      html += `<div class="empty"><div class="big">${esc(lbl.emoji)}</div>Noch keine Reels in dieser Collection.<br><br>${IS_IOS ? 'Kopiere in Instagram den Link (Teilen → Link kopieren) und tippe auf ＋.' : 'Teile ein Reel aus Instagram mit „ReelSafe“ oder tippe auf ＋.'}</div>`;
     }
     $('#view').innerHTML = html;
     bindCards(list, `${lbl.emoji} ${lbl.name}`);
@@ -1755,7 +1775,7 @@
         <li><b>Export erstellen</b> → dein Konto → <b>Auf Gerät exportieren</b>.</li>
         <li>Bei den Informationen <b>nur „Gespeichert“</b> anhaken – das hält die Datei winzig und macht den Export schnell.</li>
         <li>Zeitraum <b>Gesamter Zeitraum</b>, Format <b>HTML</b> (JSON geht auch), Medienqualität <b>Niedrig</b> → <b>Export starten</b>.</li>
-        <li>Meta schickt dir eine Mail, meist nach Minuten bis wenigen Stunden. Die <b>ZIP-Datei herunterladen</b> und hier direkt laden – <b>nicht entpacken</b>. Am Handy geht's noch schneller: die Datei in den Downloads <b>teilen → ReelSafe</b>.</li>
+        <li>Meta schickt dir eine Mail, meist nach Minuten bis wenigen Stunden. Die <b>ZIP-Datei herunterladen</b> und hier direkt laden – <b>nicht entpacken</b>. ${IS_IOS ? 'Am iPhone: in der Mail auf den Download tippen, die ZIP <b>in „Dateien“ sichern</b> und dann hier über „ZIP / Datei laden“ wählen.' : 'Am Handy geht\'s noch schneller: die Datei in den Downloads <b>teilen → ReelSafe</b>.'}</li>
       </ol>
       <p class="hint" style="margin-top:6px">Der Download-Link in der Mail gilt nur ein paar Tage. Die Menünamen können je nach App-Version leicht abweichen.</p>`;
   }
@@ -2398,7 +2418,7 @@
       openSheet(`
         <h3>Reel speichern <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
         ${notice}
-        <label class="field"><span>Instagram-Link</span><input class="input" id="add-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(url || '')}"></label>
+        <label class="field"><span>Instagram-Link</span><span style="display:flex; gap:8px"><input class="input" id="add-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(url || '')}" style="flex:1"><button class="btn" id="add-paste" type="button" title="Aus Zwischenablage einfügen" aria-label="Aus Zwischenablage einfügen">📋</button></span></label>
         <div class="field"><span>Collection</span></div>
         <div class="chips" id="add-chips">${collectionChipsHtml(selected, cols, true)}</div>
         <details ${creator || note ? 'open' : ''}>
@@ -2413,7 +2433,17 @@
         const fields = readFields();
         openNewCollectionSheet(key => { if (key) selected = key; draw(...fields); });
       };
-      $('#add-url').onchange = () => draw(...readFields());
+      let pasting = false;   // Tipp auf 📋: Feld nicht vorher neu aufbauen (sonst geht der Tipp verloren)
+      $('#add-url').onchange = () => { if (!pasting) draw(...readFields()); };
+      $('#add-paste').onpointerdown = () => { pasting = true; };
+      $('#add-paste').onclick = async e => {
+        e.preventDefault();
+        pasting = false;
+        const ig = await readClipboardIgLink();
+        const [u, c, n] = readFields();
+        if (!ig) toast('Kein Instagram-Link in der Zwischenablage');
+        draw(ig ? ig.url : u, c, n);
+      };
       $('#add-save').onclick = () => {
         const [u, c, n] = readFields();
         const parsed = parseIgUrl(u);
@@ -2627,7 +2657,7 @@
         <details style="margin-top:8px"><summary>So lädst du das Sheet herunter (ohne Zeilen-Limit)</summary>
           <ol>
             <li><b>Am PC:</b> Google Sheet öffnen → <b>Datei → Herunterladen → Microsoft Excel (.xlsx)</b> → Datei hier wählen oder ins Fenster ziehen.</li>
-            <li><b>Am Handy:</b> in der Google-Sheets-App ⋮ → <b>Teilen und exportieren → Kopie senden → Excel (.xlsx)</b> → im Teilen-Menü <b>ReelSafe</b> wählen.</li>
+            <li><b>Am Handy:</b> in der Google-Sheets-App ⋮ → <b>Teilen und exportieren → Kopie senden → Excel (.xlsx)</b> → ${IS_IOS ? '<b>In „Dateien“ sichern</b>, dann hier „Sheet-Datei wählen“' : 'im Teilen-Menü <b>ReelSafe</b> wählen'}.</li>
             <li>Die App findet Reels-Datenbank <i>und</i> Kategorienreferenz automatisch – egal wie viele Zeilen.</li>
           </ol>
         </details>
@@ -2693,7 +2723,7 @@
 
       <div class="card">
         <h2>📱 App</h2>
-        ${IS_PREVIEW ? '<p class="hint">Vorschau-Version. Zum Installieren am Handy die App wie in der Anleitung beschrieben online stellen.</p>' : standalone ? '<p>Läuft als installierte App. ✔︎</p>' : installPrompt
+        ${IS_PREVIEW ? '<p class="hint">Vorschau-Version. Zum Installieren am Handy die App wie in der Anleitung beschrieben online stellen.</p>' : standalone ? `<p>Läuft als installierte App. ✔︎</p>${IS_IOS ? '<p class="hint">Neue Reels am iPhone: in Instagram <b>Teilen → Link kopieren</b>, dann hier auf <b>＋</b> tippen – der Link wird automatisch eingefügt.</p>' : ''}` : IS_IOS ? iosInstallHtml() : installPrompt
           ? '<p>Installiere ReelSafe auf dem Startbildschirm – dann erscheint die App auch im Instagram-„Teilen“-Menü.</p><button class="btn primary block" id="set-install">📲 App installieren</button>'
           : '<p class="hint">Zum Installieren in Chrome (Android) das Menü ⋮ öffnen → <b>App installieren</b> bzw. <b>Zum Startbildschirm hinzufügen</b>.</p>'}
         <p class="hint" style="margin-top:10px">Version ${APP_VERSION}</p>
@@ -2750,9 +2780,17 @@
     const backupBtn = $('#set-backup');
     if (backupBtn) backupBtn.onclick = () => {
       const data = JSON.stringify({ app: 'reelsafe', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: db.settings, local: db.local }, null, 2);
+      const fname = `reelsafe-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      if (IS_IOS && navigator.canShare) {
+        const f = new File([data], fname, { type: 'application/json' });
+        if (navigator.canShare({ files: [f] })) {
+          navigator.share({ files: [f], title: 'ReelSafe-Sicherung' }).then(() => toast('✅ Sicherung gespeichert')).catch(() => {});
+          return;
+        }
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-      a.download = `reelsafe-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = fname;
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
@@ -2788,9 +2826,54 @@
   }
 
   // ---------------------------------------------------------------------------
+  // iPhone: Installation & Links über die Zwischenablage
+  // ---------------------------------------------------------------------------
+  function iosInstallHtml() {
+    return `<div class="ios-install"><div style="font-size:28px">📲</div><div>
+        <p style="margin-bottom:6px"><b>ReelSafe auf den Home-Bildschirm:</b></p>
+        <ol style="margin:0; padding-left:18px; font-size:13px; color:#c3cad9">
+          <li>Diese Seite in <b>Safari</b> öffnen.</li>
+          <li>Unten auf <b>Teilen</b> <span class="share-ico">↑</span> tippen (ggf. erst auf „⋯“).</li>
+          <li><b>Zum Home-Bildschirm</b> wählen, „Als Web-App öffnen“ eingeschaltet lassen → <b>Hinzufügen</b>.</li>
+        </ol>
+        <p class="hint" style="margin-top:8px">Wichtig: Die installierte App hat ihren <b>eigenen Speicher</b>. Lade deinen Export erst <b>dort</b> – was du hier in Safari lädst, sieht die App nicht. (Sonst: hier ⚙️ → Sicherung speichern und in der App laden.)</p>
+      </div></div>`;
+  }
+  // Instagram-Link aus der Zwischenablage holen (iPhone zeigt dafür kurz „Einfügen“ an)
+  async function readClipboardIgLink() {
+    if (!navigator.clipboard || !navigator.clipboard.readText) return null;
+    try { return parseIgUrl(await navigator.clipboard.readText()); } catch (_) { return null; }
+  }
+  async function addFromClipboard(fallbackEmpty) {
+    const ig = await readClipboardIgLink();
+    if (ig) { openAddSheet(ig.url, ''); return true; }
+    if (fallbackEmpty) openAddSheet('', '');
+    else toast('In der Zwischenablage ist kein Instagram-Link. In Instagram: Teilen → Link kopieren');
+    return false;
+  }
+  function pasteBarHtml() {
+    if (!IS_IOS || IS_PREVIEW) return '';
+    return `<button class="paste-bar" id="btn-paste-link">
+        <span class="big">📋</span>
+        <span><span class="t1">Kopierten Reel-Link speichern</span><br><span class="t2">In Instagram: Teilen → <b>Link kopieren</b>, dann hier tippen</span></span>
+      </button>`;
+  }
+  // Zurück in die App (z. B. nach „Link kopieren“ in Instagram) → kurzer Hinweis zum Einfügen
+  let lastHiddenAt = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (!IS_IOS || IS_PREVIEW) return;
+    if (document.hidden) { lastHiddenAt = Date.now(); return; }
+    const r = route().name;
+    if (lastHiddenAt && Date.now() - lastHiddenAt > 2000 && (r === 'home' || r === 'c') && !$('#sheet').classList.contains('open')) {
+      toast('Reel-Link kopiert?', { label: '📋 Einfügen', fn: () => addFromClipboard(false) });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
   // Start
   // ---------------------------------------------------------------------------
-  $('#fab').onclick = () => openAddSheet('', '');
+  // ＋: am iPhone zuerst die Zwischenablage prüfen, sonst leeres Fenster
+  $('#fab').onclick = () => { if (IS_IOS && !IS_PREVIEW) addFromClipboard(true); else openAddSheet('', ''); };
 
   // Geteilter Inhalt aus Instagram (…/?text=https://www.instagram.com/reel/…)
   function handleIncomingShare() {

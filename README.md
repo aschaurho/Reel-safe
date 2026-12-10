@@ -1,6 +1,6 @@
 # ReelSafe
 
-Dein gespeicherter Reels-Friedhof, neu sortiert – als installierbare Web-App (PWA) fürs Handy und den PC.
+Dein gespeicherter Reels-Friedhof, neu sortiert – als installierbare Web-App (PWA) für Android, iPhone und den PC.
 
 - **Rein:** Instagram-Datenexport als ZIP (ohne Entpacken, am Handy per „Teilen“), neue Reels per „Teilen“ direkt aus Instagram, optional Sortierstand aus einem Google Sheet
 - **Funktionen:** Sortieren per Wischen in eigene Collections, eigenes For You (nach Collections filterbar), Suche, Viewer, Sicherung

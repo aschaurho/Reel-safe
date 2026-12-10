@@ -99,7 +99,26 @@ Die Einstellungen aus Schritt 2 machst du am besten **in der installierten App**
 
 ---
 
-## Schritt 4: Neue Reels aus Instagram speichern
+## Schritt 3b: Auf dem iPhone installieren
+
+1. Die Adresse aus Schritt 1 in **Safari** öffnen.
+2. Unten auf **Teilen** (Quadrat mit Pfeil nach oben, ggf. erst auf „⋯“) tippen.
+3. **Zum Home-Bildschirm** wählen, „Als Web-App öffnen“ eingeschaltet lassen → **Hinzufügen**.
+
+**Wichtig:** Am iPhone hat die installierte App ihren **eigenen Speicher**, getrennt von Safari. Lade deinen Export und dein Sheet deshalb **in der installierten App**, nicht in Safari. Hast du schon in Safari etwas geladen: dort ⚙️ → Sicherung speichern, in der App ⚙️ → Sicherung laden.
+
+**Instagram-Export am iPhone:** In der Mail von Meta die ZIP herunterladen und **in „Dateien“ sichern**. Dann in ReelSafe **ZIP / Datei laden** tippen und die Datei auswählen – ohne Entpacken. Dasselbe gilt für eine Sheet-Datei (.xlsx).
+
+**Neue Reels am iPhone speichern:** Apple erlaubt Web-Apps nicht, im Teilen-Menü zu erscheinen. Deshalb geht es über „Link kopieren“:
+1. In Instagram beim Reel auf **Teilen** (Papierflieger) → **Link kopieren**.
+2. Zu ReelSafe wechseln. Es erscheint „Reel-Link kopiert? 📋 Einfügen“ – antippen. Oder auf **＋** bzw. die Leiste **„Kopierten Reel-Link speichern“** tippen.
+3. iOS fragt einmal kurz „Einfügen“ – bestätigen. Collection wählen → **Speichern**.
+
+**Sicherung am iPhone:** ⚙️ → Sicherung speichern öffnet das Teilen-Menü → **In „Dateien“ sichern**.
+
+---
+
+## Schritt 4: Neue Reels aus Instagram speichern (Android)
 
 1. In Instagram beim Reel auf **Teilen** (Papierflieger) tippen.
 2. In der unteren Reihe auf **Teilen über …** bzw. **Mehr** tippen. Es öffnet sich das Android-Teilen-Menü.
