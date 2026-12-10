@@ -1,7 +1,7 @@
 {
-  "name": "Reel Vault – meine gespeicherten Reels",
-  "short_name": "Reel Vault",
-  "description": "Eigene Collections für gespeicherte Instagram-Reels",
+  "name": "ReelSafe – deine gespeicherten Reels",
+  "short_name": "ReelSafe",
+  "description": "Dein gespeicherter Reels-Friedhof, neu sortiert – privat auf deinem Gerät",
   "lang": "de",
   "start_url": "./",
   "scope": "./",
@@ -16,12 +16,19 @@
     { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "share_target": {
-    "action": "./",
-    "method": "GET",
+    "action": "./share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
     "params": {
       "title": "title",
       "text": "text",
-      "url": "url"
+      "url": "url",
+      "files": [
+        {
+          "name": "file",
+          "accept": [".zip", "application/zip", "application/x-zip-compressed", ".html", "text/html", ".json", "application/json", ".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".csv", "text/csv"]
+        }
+      ]
     }
   }
 }

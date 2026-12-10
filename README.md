@@ -1,9 +1,10 @@
-# Reel Vault
+# ReelSafe
 
-Eigene Collections für gespeicherte Instagram-Reels – als installierbare Web-App (PWA) fürs Handy.
+Dein gespeicherter Reels-Friedhof, neu sortiert – als installierbare Web-App (PWA) fürs Handy und den PC.
 
-- **Datenquellen:** Instagram-Datenexport (saved_posts.html / JSON), „Teilen“ direkt aus Instagram, optional Google Sheet
-- **Funktionen:** For-You-Feed (Doomscrolling durch die eigenen Reels, nach Collections filterbar), Collections-Übersicht, eigene Collections, Reels nacheinander ansehen, Suche, Export neuer Reels fürs Sheet
-- **Daten:** bleiben ausschließlich in der App auf dem Gerät – dieses Repository enthält nur den App-Code.
+- **Rein:** Instagram-Datenexport als ZIP (ohne Entpacken, am Handy per „Teilen“), neue Reels per „Teilen“ direkt aus Instagram, optional Sortierstand aus einem Google Sheet
+- **Funktionen:** Sortieren per Wischen in eigene Collections, eigenes For You (nach Collections filterbar), Suche, Viewer, Sicherung
+- **Datenschutz:** Alle Daten bleiben ausschließlich auf dem Gerät. Kein Konto, kein Server, keine Werbung, kein Tracking. Dieses Repository enthält nur den App-Code.
+- **Testphase:** 14 Tage kostenlos, danach Lizenzschlüssel (offline geprüft).
 
-Installation, Sheet-Verbindung & Bedienung: siehe [ANLEITUNG.md](ANLEITUNG.md).
+Installation & Bedienung: siehe [ANLEITUNG.md](ANLEITUNG.md).

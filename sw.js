@@ -1,7 +1,9 @@
-// Reel Vault – Service Worker
-// Sorgt dafür, dass die App auch ohne Netz startet (die Reels selbst brauchen natürlich Internet).
-// Bei Änderungen an der App die Versionsnummer erhöhen, damit Handys die neue Version laden.
-const CACHE = 'reel-vault-v7';
+// ReelSafe – Service Worker
+// - App startet auch ohne Netz
+// - Nimmt geteilte Links und Dateien (z. B. die Instagram-Export-ZIP) aus dem Android-„Teilen“-Menü entgegen
+// Bei Änderungen an der App die Versionsnummer erhöhen, damit Geräte die neue Version laden.
+const CACHE = 'reelsafe-v8';
+const SHARE_CACHE = 'reelsafe-share';
 const ASSETS = [
   './',
   './index.html',
@@ -19,15 +21,41 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE && k !== SHARE_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
 
+// Geteilte Inhalte: Datei zwischenspeichern bzw. Link weiterreichen, dann die App öffnen
+async function handleShare(request) {
+  const base = new URL('./', self.registration.scope).href;
+  try {
+    const form = await request.formData();
+    const file = form.get('file');
+    if (file && typeof file !== 'string' && file.size > 0) {
+      const cache = await caches.open(SHARE_CACHE);
+      await cache.put('./shared-file', new Response(file, {
+        headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name || 'export.zip') }
+      }));
+      return Response.redirect(base + '?sharedfile=1', 303);
+    }
+    const params = new URLSearchParams();
+    ['title', 'text', 'url'].forEach(k => { const v = form.get(k); if (v) params.set(k, v); });
+    return Response.redirect(base + '?' + params.toString(), 303);
+  } catch (_) {
+    return Response.redirect(base, 303);
+  }
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
-  if (req.method !== 'GET') return;
   const url = new URL(req.url);
+
+  if (req.method === 'POST' && url.origin === self.location.origin && url.pathname.endsWith('/share-target')) {
+    event.respondWith(handleShare(req));
+    return;
+  }
+  if (req.method !== 'GET') return;
 
   // App-Seite (auch mit ?text=... vom Teilen): erst Netz (für Updates), sonst aus dem Cache
   if (req.mode === 'navigate') {
@@ -47,5 +75,5 @@ self.addEventListener('fetch', event => {
   if (url.origin === self.location.origin) {
     event.respondWith(caches.match(req, { ignoreSearch: true }).then(hit => hit || fetch(req)));
   }
-  // Alles andere (Google Sheet, Instagram) geht direkt ins Netz
+  // Alles andere (Instagram, optional Google Sheet) geht direkt ins Netz
 });
