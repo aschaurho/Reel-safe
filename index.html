@@ -347,7 +347,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.2.1';
+  const APP_VERSION = '2.2.2';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -1789,11 +1789,10 @@
         ${IS_IOS ? `
         <a class="btn primary block js-open-ig" href="instagram://app">Instagram-App öffnen ↗</a>
         <div class="ig-path">Dort: <b>Profil</b> → <b>☰</b> → <b>Kontencenter</b> <span class="hint">(neu: „Meta-Konto“)</span> → <b>Deine Informationen und Berechtigungen</b> → <b>Informationen exportieren</b> → <b>Export erstellen</b> → <b>Auf Gerät exportieren</b></div>
-        <div class="toolbar" style="margin:8px 0 0">
-          <a class="btn small js-request" href="${META_EXPORT_URL}" target="_blank" rel="noopener" style="flex:1">🌐 Im Browser öffnen</a>
-          <button class="btn small js-copy-export-url" type="button" style="flex:1">🔗 Link kopieren</button>
-        </div>
-        <p class="hint" style="margin:6px 2px 0">Im Browser musst du dich bei Instagram anmelden. Klappt der Knopf nicht: Link kopieren und in Safari einfügen.</p>`
+        <details style="margin-top:6px"><summary>Geht nicht über die App? Am PC anfordern</summary>
+          <p class="hint" style="margin:6px 0">Am iPhone klappt die Anmeldung im Browser-Fenster oft nicht (Meta schickt dich zurück zur Anmeldeseite). Zuverlässig geht es am <b>PC</b>: instagram.com öffnen, anmelden, dann diesen Link aufrufen:</p>
+          <button class="btn small block js-copy-export-url" type="button">🔗 Export-Link kopieren</button>
+        </details>`
         : `<a class="btn primary block js-request" href="${META_EXPORT_URL}" target="_blank" rel="noopener">Instagram-Export anfordern ↗</a>`}
         ${req ? `<div class="notice info" style="margin:8px 0 0">📬 Angefordert ${timeAgo(req)}. Meta schickt dir eine Mail – meist innerhalb von Minuten bis wenigen Stunden, selten länger.</div>`
               : `<button class="btn small block js-mark-requested" type="button" style="margin-top:8px">✔︎ Habe ich angefordert</button>`}
@@ -1893,13 +1892,13 @@
       btn.onclick = () => { markRequested(); toast('📬 Gemerkt – jetzt auf die Mail von Meta warten'); render(); };
     });
     document.querySelectorAll('.js-copy-export-url').forEach(btn => {
-      btn.onclick = () => copyText(META_EXPORT_URL, '🔗 Link kopiert – in Safari einfügen und öffnen');
+      btn.onclick = () => copyText(META_EXPORT_URL, '🔗 Link kopiert');
     });
     document.querySelectorAll('.js-open-ig').forEach(link => {
       link.onclick = () => {
         // Ist Instagram nicht installiert, bleibt die Seite sichtbar → Hinweis
         setTimeout(() => {
-          if (!document.hidden) toast('Instagram-App nicht geöffnet? Nutze „Im Browser öffnen“ oder „Link kopieren“.');
+          if (!document.hidden) toast('Instagram-App nicht geöffnet? Öffne sie selbst und folge dem Weg darunter.');
         }, 1800);
       };
     });

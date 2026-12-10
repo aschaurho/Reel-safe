@@ -2,7 +2,7 @@
 // - App startet auch ohne Netz
 // - Nimmt geteilte Links und Dateien (z. B. die Instagram-Export-ZIP) aus dem Android-„Teilen“-Menü entgegen
 // Bei Änderungen an der App die Versionsnummer erhöhen, damit Geräte die neue Version laden.
-const CACHE = 'reelsafe-v12';
+const CACHE = 'reelsafe-v13';
 const SHARE_CACHE = 'reelsafe-share';
 const ASSETS = [
   './',
