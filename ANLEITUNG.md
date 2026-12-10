@@ -1,0 +1,96 @@
+# Reel Vault: Anleitung
+
+Reel Vault ist deine eigene App für gespeicherte Instagram-Reels. Sie hat eigene Collections, eine schnelle Suche, und du kannst die Reels nacheinander ansehen.
+
+**Woher die Reels kommen:**
+1. **Google Sheet (live):** alle Reels aus deiner Reels-Datenbank. Die App lädt sie bei jedem Öffnen neu.
+2. **„Teilen“ aus Instagram:** Neue Reels schickst du direkt in die App.
+
+---
+
+## Die Dateien
+
+| Datei | Wofür |
+|---|---|
+| `index.html` | die App selbst |
+| `manifest.webmanifest` | macht sie installierbar und zum Teilen-Ziel |
+| `sw.js` | sorgt dafür, dass die App auch ohne Netz startet |
+| `icon-*.png`, `apple-touch-icon.png` | App-Icons |
+
+Alle Dateien müssen zusammen im selben Ordner liegen.
+
+---
+
+## Schritt 1: App online stellen (einmalig, ca. 10 Min.)
+
+Eine PWA braucht eine echte `https://`-Adresse. Erst dann lässt sie sich installieren und erscheint im Teilen-Menü. Kostenlos und ohne Programmierkenntnisse geht das mit **GitHub Pages**:
+
+1. Auf <https://github.com> ein kostenloses Konto anlegen.
+2. Oben rechts **＋ → New repository**. Als Name z. B. `reel-vault` eintragen, **Public** auswählen und **Create repository** klicken.
+3. Auf der neuen Seite den Link **„uploading an existing file“** anklicken. Dann **alle Dateien aus dem ZIP** (nicht den Ordner selbst) ins Fenster ziehen und **Commit changes** klicken.
+4. **Settings → Pages**. Unter „Branch“ **main** und **/(root)** wählen, dann **Save**.
+5. Nach 1–2 Minuten ist die App erreichbar unter
+   `https://DEIN-NAME.github.io/reel-vault/`
+
+> Im öffentlichen Repository liegt nur der App-Code. Deine Reels, Collections und der Sheet-Link stecken **nicht** darin. Sie liegen nur in der App auf deinem Handy.
+
+---
+
+## Schritt 2: Google Sheet verbinden
+
+1. Google Sheet am PC öffnen → **Datei → Freigeben → Im Web veröffentlichen**.
+2. Statt „Gesamtes Dokument“ das Blatt **Reels-Datenbank** wählen, rechts das Format **Kommagetrennte Werte (.csv)**.
+3. **Veröffentlichen** klicken und den Link kopieren.
+4. Dasselbe für das Blatt **Kategorienreferenz** wiederholen. Daraus übernimmt die App Emojis, Beschreibungen und die Reihenfolge deiner Collections.
+5. In der App auf **⚙️ Einstellungen** gehen, beide Links einfügen und **Speichern & Sheet laden** tippen.
+
+Hinweis: Wer den Link kennt, kann die Tabelle lesen, aber nicht bearbeiten. Der Link ist zufällig und nirgends verzeichnet.
+
+**Alternative ohne Veröffentlichen:** Unter ⚙️ → **Sheet-Zeilen einfügen**. Markiere im Sheet die Spalten A–I der Reels-Datenbank, kopiere sie und füge sie in der App ein. Danach dasselbe mit der Kategorienreferenz. Eine heruntergeladene CSV-Datei geht ebenfalls. Der Nachteil: Die App aktualisiert sich dann nicht von selbst, du fügst nach Änderungen neu ein.
+
+---
+
+## Schritt 3: Auf dem Handy installieren (Android)
+
+1. Die Adresse aus Schritt 1 in **Chrome** öffnen.
+2. Unter ⚙️ auf **📲 App installieren** tippen, oder im Chrome-Menü ⋮ → **App installieren**.
+3. Reel Vault liegt jetzt mit eigenem Icon auf dem Startbildschirm.
+
+Die Einstellungen aus Schritt 2 machst du am besten **in der installierten App**. Dein Handy-Browser und die App teilen sich zwar den Speicher, aber so bist du auf der sicheren Seite.
+
+---
+
+## Schritt 4: Neue Reels aus Instagram speichern
+
+1. In Instagram beim Reel auf **Teilen** (Papierflieger) tippen.
+2. In der unteren Reihe auf **Teilen über …** bzw. **Mehr** tippen. Es öffnet sich das Android-Teilen-Menü.
+3. **Reel Vault** auswählen. Die App öffnet sich mit dem Fenster „Reel speichern“.
+4. Collection antippen und **Speichern** tippen. Fertig.
+
+> Erscheint Reel Vault noch nicht im Teilen-Menü, starte das Handy einmal neu. Android braucht nach der Installation manchmal etwas, bis das Teilen-Ziel auftaucht.
+
+Ohne Teilen geht es auch: in der App auf **＋** tippen und den Link einfügen.
+
+---
+
+## Schritt 5: Neue Reels ins Sheet übertragen
+
+Neu geteilte Reels liegen zuerst nur in der App (Kennzeichen **NEU**). So kommen sie ins Sheet:
+
+1. **⚙️ → „Neue Reels fürs Sheet“ → 📋 Für Sheet kopieren** tippen.
+2. In der Reels-Datenbank unter die letzte Zeile in Spalte A einfügen (Strg+V). Die 9 Spalten passen genau, die Kontrollkästchen bleiben erhalten.
+3. Beim nächsten Laden erkennt die App die Reels im Sheet, und das NEU-Kennzeichen verschwindet.
+
+Hast du ein Reel aus dem Sheet in der App in eine andere Collection verschoben, findest du es unter **„Änderungen fürs Sheet“**. Trag die neue Kategorie im Sheet nach, dann verschwindet der Eintrag.
+
+---
+
+## Gut zu wissen
+
+- **Collections:** Neue Collections legst du über **＋ Neue Collection** an, bearbeiten kannst du sie mit ✏️ in der Collection. Damit sie auch im Sheet auswählbar ist, trag sie zusätzlich in die Kategorienreferenz ein.
+- **Inbox:** Hier landet alles, was im Sheet auf „Offen“ steht, sowie neue Reels ohne Collection.
+- **Trash:** Reels mit „Trash“ blendet die App aus.
+- **Suche:** Sie sucht über Account, Notiz, Collection und Nummer. `#51` findet genau Beitrag 51.
+- **Ansehen:** Mit ‹ › blätterst du durch die Reels. Du kannst auch über die obere oder untere Leiste wischen.
+- **Sicherung:** Unter ⚙️ → 💾 kannst du alles sichern, was nur in der App liegt (neue Reels, eigene Collections, Verschiebungen).
+- **Updates:** Hast du eine neue Version der Dateien, lade sie bei GitHub wieder über **Add file → Upload files** hoch und überschreibe die alten. Wichtig: In `sw.js` die Zahl in der Zeile `const CACHE = 'reel-vault-v2'` hochzählen (v3, v4 …), damit das Handy die neue Version lädt. Bei den Dateien, die du von mir bekommst, ist das schon erledigt.

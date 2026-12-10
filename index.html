@@ -1,0 +1,1330 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Reel Vault</title>
+  <meta name="theme-color" content="#0b0f19">
+  <meta name="description" content="Eigene Collections für gespeicherte Instagram-Reels">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --surface: #131a2a;
+      --surface-2: #1a2236;
+      --line: rgba(255, 255, 255, 0.08);
+      --line-strong: rgba(255, 255, 255, 0.16);
+      --text: #e8ebf2;
+      --muted: #8f9bb3;
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.16);
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 18px;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.4;
+      overscroll-behavior-y: contain;
+    }
+    button, input, textarea, select { font: inherit; color: inherit; }
+    button { cursor: pointer; border: 0; background: none; padding: 0; }
+    a { color: inherit; }
+
+    #app { max-width: 760px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column; }
+
+    /* Kopfzeile */
+    .topbar {
+      position: sticky; top: 0; z-index: 20;
+      display: flex; align-items: center; gap: 8px;
+      padding: calc(10px + var(--safe-top)) 14px 10px;
+      background: rgba(11, 15, 25, 0.92);
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+      min-height: 56px;
+    }
+    .topbar h1 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+    .topbar .title { flex: 1; min-width: 0; }
+    .topbar .title .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar .title .main { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 700; font-size: 16px; }
+    .logo { width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0; }
+    .icon-btn {
+      width: 40px; height: 40px; border-radius: 12px; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      font-size: 18px; color: var(--text);
+    }
+    .icon-btn:active { background: var(--surface-2); }
+    .icon-btn.spinning span { display: inline-block; animation: spin 0.9s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    main { flex: 1; padding: 14px 14px calc(96px + var(--safe-bottom)); }
+
+    /* Suche */
+    .search {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: 14px; padding: 0 12px; height: 46px; margin-bottom: 14px;
+    }
+    .search input { flex: 1; background: none; border: 0; outline: none; font-size: 15px; height: 100%; min-width: 0; }
+    .search input::placeholder { color: var(--muted); }
+
+    .status-line { font-size: 12px; color: var(--muted); margin: -4px 2px 12px; display: flex; gap: 6px; align-items: center; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); display: inline-block; }
+    .dot.off { background: var(--muted); }
+    .dot.err { background: var(--red); }
+
+    /* Collections-Kacheln */
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+    @media (min-width: 560px) { .grid { grid-template-columns: repeat(3, 1fr); } }
+    .tile {
+      position: relative; text-align: left;
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--radius); padding: 14px; min-height: 112px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      transition: transform 0.12s ease, border-color 0.12s ease;
+    }
+    .tile:active { transform: scale(0.97); }
+    .tile .emoji { font-size: 30px; line-height: 1; }
+    .tile .name { font-weight: 650; font-size: 14px; margin-top: 10px; word-break: break-word; }
+    .tile .count { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .tile.inbox { border-color: rgba(245, 158, 11, 0.35); background: linear-gradient(160deg, rgba(245,158,11,0.10), var(--surface) 60%); }
+    .tile.add { border-style: dashed; border-color: var(--line-strong); background: transparent; align-items: center; justify-content: center; text-align: center; color: var(--muted); }
+    .tile.add .emoji { font-size: 26px; }
+
+    .section-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 18px 2px 8px; }
+
+    /* Reel-Karten */
+    .list { display: flex; flex-direction: column; gap: 8px; }
+    .reel-card {
+      display: flex; gap: 12px; align-items: stretch; width: 100%; text-align: left;
+      background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 10px;
+    }
+    .reel-card:active { background: var(--surface-2); }
+    .thumb {
+      width: 52px; flex-shrink: 0; border-radius: 12px;
+      background: linear-gradient(160deg, #3b3f9e, #1f6f6a);
+      display: flex; align-items: center; justify-content: center; font-size: 22px;
+    }
+    .rc-body { min-width: 0; flex: 1; }
+    .rc-top { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .rc-creator { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rc-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
+    .rc-note { font-size: 13px; color: #c3cad9; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .rc-meta { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    .badge-new { font-size: 10px; font-weight: 700; color: #0b0f19; background: var(--amber); border-radius: 6px; padding: 1px 5px; margin-left: 4px; }
+
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      height: 44px; padding: 0 16px; border-radius: 14px;
+      background: var(--surface-2); border: 1px solid var(--line); font-weight: 600; font-size: 14px;
+      text-decoration: none; white-space: nowrap;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn.primary { background: var(--accent); border-color: transparent; color: #fff; }
+    .btn.green { background: var(--green); border-color: transparent; color: #04140e; }
+    .btn.danger { background: rgba(239,68,68,0.12); border-color: rgba(239,68,68,0.35); color: #fca5a5; }
+    .btn.block { width: 100%; }
+    .btn.small { height: 36px; padding: 0 12px; font-size: 13px; border-radius: 11px; }
+    .btn:disabled { opacity: 0.5; }
+
+    .empty { text-align: center; color: var(--muted); padding: 40px 16px; font-size: 14px; }
+    .empty .big { font-size: 40px; margin-bottom: 8px; }
+
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+    .card h2 { font-size: 15px; margin: 0 0 6px; }
+    .card p { margin: 0 0 10px; color: #c3cad9; font-size: 13px; }
+    .hint { font-size: 12px; color: var(--muted); }
+    .field { display: block; margin-bottom: 10px; }
+    .field span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .input, textarea.input {
+      width: 100%; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 12px;
+      padding: 11px 12px; outline: none; font-size: 15px;
+    }
+    .input:focus { border-color: var(--accent); }
+    textarea.input { resize: vertical; min-height: 70px; }
+    details summary { cursor: pointer; color: var(--muted); font-size: 13px; padding: 6px 0; }
+    details ol { padding-left: 18px; margin: 6px 0 0; font-size: 13px; color: #c3cad9; }
+    details li { margin-bottom: 4px; }
+    code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 1px 5px; font-size: 12px; }
+
+    /* Schwebender Button */
+    .fab {
+      position: fixed; right: max(18px, calc(50% - 380px + 18px)); bottom: calc(22px + var(--safe-bottom)); z-index: 25;
+      width: 58px; height: 58px; border-radius: 20px; background: var(--accent); color: #fff;
+      font-size: 28px; font-weight: 400; box-shadow: 0 12px 30px -8px rgba(99,102,241,0.7);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .fab:active { transform: scale(0.95); }
+
+    /* Viewer */
+    .viewer { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column; max-width: 760px; margin: 0 auto; }
+    .viewer .frame-wrap { flex: 1; background: #fff; position: relative; overflow: hidden; }
+    .viewer iframe { width: 100%; height: 100%; border: 0; display: block; }
+    .viewer .pv-wrap { background: var(--surface); display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; overflow-y: auto; }
+    .pv { max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .pv-emoji { font-size: 56px; line-height: 1; }
+    .pv-creator { font-weight: 700; font-size: 18px; }
+    .pv-note { color: #c3cad9; font-size: 15px; }
+    .viewer .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 14px; background: #f8fafc; pointer-events: none; transition: opacity 0.2s; }
+    .viewer .bottombar {
+      display: grid; grid-template-columns: 56px 1fr 1fr 56px; gap: 8px;
+      padding: 10px 12px calc(10px + var(--safe-bottom));
+      border-top: 1px solid var(--line); background: var(--bg);
+    }
+    .viewer .bottombar .btn { height: 48px; padding: 0 8px; font-size: 13px; }
+    .nav-btn { font-size: 22px !important; }
+
+    /* Bottom Sheet */
+    .backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.6); opacity: 0; pointer-events: none; transition: opacity 0.18s; }
+    .backdrop.open { opacity: 1; pointer-events: auto; }
+    .sheet {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 51; max-width: 760px; margin: 0 auto;
+      background: var(--surface); border-top-left-radius: 24px; border-top-right-radius: 24px;
+      border: 1px solid var(--line-strong); border-bottom: 0;
+      padding: 10px 16px calc(18px + var(--safe-bottom)); max-height: 88vh; overflow-y: auto;
+      transform: translateY(105%); transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .sheet.open { transform: translateY(0); }
+    .sheet .grip { width: 40px; height: 4px; border-radius: 4px; background: var(--line-strong); margin: 0 auto 12px; }
+    .sheet h3 { margin: 0 0 12px; font-size: 17px; display: flex; justify-content: space-between; align-items: center; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px;
+      border-radius: 12px; background: var(--bg); border: 1px solid var(--line-strong); font-size: 14px;
+    }
+    .chip.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+    .chip.add { border-style: dashed; color: var(--muted); }
+    .notice { font-size: 13px; padding: 10px 12px; border-radius: 12px; background: rgba(245,158,11,0.10); border: 1px solid rgba(245,158,11,0.3); color: #fcd34d; margin-bottom: 12px; }
+    .notice.info { background: var(--accent-soft); border-color: rgba(99,102,241,0.35); color: #c7d2fe; }
+
+    /* Toast */
+    .toast {
+      position: fixed; left: 50%; bottom: calc(96px + var(--safe-bottom)); z-index: 60;
+      transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+      background: #1f2937; border: 1px solid var(--line-strong); color: #fff;
+      padding: 10px 16px; border-radius: 14px; font-size: 14px; max-width: calc(100% - 32px);
+      box-shadow: 0 10px 30px -10px rgba(0,0,0,0.6); transition: all 0.2s;
+    }
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar" id="topbar"></header>
+    <main id="view"></main>
+  </div>
+  <div id="viewer-root"></div>
+  <button class="fab" id="fab" type="button" aria-label="Reel hinzufügen" title="Reel hinzufügen">+</button>
+  <div class="backdrop" id="backdrop"></div>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+  <div class="toast" id="toast"></div>
+
+  <script>
+  'use strict';
+  // ===========================================================================
+  // Reel Vault – eigene Collections für gespeicherte Instagram-Reels
+  // Datenquellen: 1) Google Sheet (live, als CSV veröffentlicht)
+  //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
+  // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
+  // ===========================================================================
+  const APP_VERSION = '1.1';
+  // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
+  const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
+  const STORE_KEY = 'reel_vault_v1';
+  const INBOX = 'inbox';
+  const TRASH = 'trash';
+  const PAGE_SIZE = 150;
+
+  // ---------------------------------------------------------------------------
+  // Speicher
+  // ---------------------------------------------------------------------------
+  function defaultDb() {
+    return {
+      settings: { dbUrl: '', catUrl: '' },
+      sheet: { reels: [], categories: [], fetchedAt: 0, error: '' },
+      local: {
+        reels: [],        // neu gespeicherte Reels {key, url, collection, creator, note, addedAt}
+        collections: [],  // selbst angelegte Collections {name, emoji, createdAt}
+        overrides: {},    // Sheet-Reel in andere Collection verschoben {key: collectionKey}
+        meta: {},         // Anzeigename/Emoji je Collection {collectionKey: {name, emoji}}
+        sortNewest: true
+      }
+    };
+  }
+  function loadDb() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return defaultDb();
+      const p = JSON.parse(raw);
+      const d = defaultDb();
+      return {
+        settings: { ...d.settings, ...(p.settings || {}) },
+        sheet: { ...d.sheet, ...(p.sheet || {}) },
+        local: { ...d.local, ...(p.local || {}) }
+      };
+    } catch (e) {
+      return defaultDb();
+    }
+  }
+  let db = loadDb();
+  let storageWarned = false;
+  function saveDb() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(db));
+    } catch (e) {
+      if (!storageWarned) { storageWarned = true; toast('⚠️ Speichern fehlgeschlagen – Speicher voll oder blockiert'); }
+    }
+  }
+  // Browser bitten, die Daten nicht automatisch zu löschen
+  if (navigator.storage && navigator.storage.persist) { navigator.storage.persist().catch(() => {}); }
+
+  // ---------------------------------------------------------------------------
+  // Hilfsfunktionen
+  // ---------------------------------------------------------------------------
+  const $ = sel => document.querySelector(sel);
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  // "AS_Random Wissen" -> "asrandomwissen" (tolerant gegenüber Schreibweise)
+  function looseKey(name) {
+    return String(name || '').trim().toLowerCase()
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .replace(/[^a-z0-9]/g, '');
+  }
+  // Instagram-Link erkennen -> eindeutiger Schlüssel = Kurzcode des Beitrags
+  function parseIgUrl(text) {
+    const m = String(text || '').match(/instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(reels?|p|tv)\/([A-Za-z0-9_-]+)/i);
+    if (!m) return null;
+    const type = m[1].toLowerCase().startsWith('reel') ? 'reel' : m[1].toLowerCase();
+    return { key: m[2], url: `https://www.instagram.com/${type}/${m[2]}/` };
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function fmtDate(ts) { const d = new Date(ts); return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`; }
+  function fmtDateTime(ts) { const d = new Date(ts); return `${fmtDate(ts)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+  function timeAgo(ts) {
+    if (!ts) return 'nie';
+    const min = Math.round((Date.now() - ts) / 60000);
+    if (min < 1) return 'gerade eben';
+    if (min < 60) return `vor ${min} Min.`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `vor ${h} Std.`;
+    return fmtDate(ts);
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+  }
+  function copyText(text, msg) {
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      document.body.removeChild(ta);
+      toast(ok ? msg : '❌ Kopieren fehlgeschlagen');
+    };
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(() => toast(msg), fallback);
+    else fallback();
+  }
+  function sanitizeCell(v) {
+    let s = String(v == null ? '' : v).replace(/[\t\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (/^[=+\-]/.test(s)) s = "'" + s;
+    return s;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Google Sheet laden (CSV)
+  // ---------------------------------------------------------------------------
+  // Akzeptiert den "Im Web veröffentlichen"-Link (empfohlen) oder einen normalen Sheet-Link
+  function toCsvUrl(input) {
+    let u = String(input || '').trim();
+    if (!u) return '';
+    try {
+      const url = new URL(u);
+      if (url.pathname.includes('/pubhtml')) url.pathname = url.pathname.replace('/pubhtml', '/pub');
+      if (url.pathname.endsWith('/pub')) {
+        url.searchParams.set('output', 'csv');
+        return url.toString();
+      }
+      const m = url.pathname.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]+)/);
+      if (m && m[1] !== 'e') {
+        const gid = (url.hash.match(/gid=(\d+)/) || url.search.match(/gid=(\d+)/) || [])[1] || '0';
+        return `https://docs.google.com/spreadsheets/d/${m[1]}/gviz/tq?tqx=out:csv&gid=${gid}`;
+      }
+      return url.toString();
+    } catch (_) {
+      return u;
+    }
+  }
+  async function fetchText(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`Sheet antwortet mit Fehler ${res.status}`);
+    const text = (await res.text()).replace(/^﻿/, '');
+    if (/^\s*</.test(text)) throw new Error('Kein CSV erhalten – ist das Blatt „im Web veröffentlicht“ (Format CSV)?');
+    return text;
+  }
+  // CSV-Parser (Anführungszeichen, Kommas & Zeilenumbrüche in Zellen)
+  function parseCSV(text, delim) {
+    delim = delim || ',';
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; } else inQuotes = false;
+        } else field += c;
+      } else if (c === '"') inQuotes = true;
+      else if (c === delim) { row.push(field); field = ''; }
+      else if (c === '\n') { row.push(field); rows.push(row); row = []; field = ''; }
+      else if (c !== '\r') field += c;
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows;
+  }
+  function mapDbHeader(h) {
+    const k = looseKey(h);
+    if (k.includes('url') || k.includes('link')) return 'url';
+    if (k.includes('hinzugef')) return 'added';
+    if (k.includes('original') || k.includes('timestamp')) return 'orig';
+    if (k.includes('ersteller') || k.includes('account')) return 'creator';
+    if (k.includes('kategorie')) return 'category';
+    if (k.includes('notiz') || k.includes('hebel')) return 'note';
+    if (k.includes('status')) return 'status';
+    if (k.includes('umgesetzt')) return 'implemented';
+    if (k.includes('beitrag') || k === 'nr') return 'nr';
+    return null;
+  }
+  // Reels-Datenbank: Beitrag-Nr | Datum hinzugefügt | Original-Datum | Reel-URL | Ersteller | Kategorie | Notiz | Status | Im Kanal umgesetzt
+  // Mit Kopfzeile: Spalten nach Namen. Ohne Kopfzeile: Spalten relativ zur Reel-URL (wie im Sheet angeordnet).
+  const DB_OFFSETS = { nr: -3, added: -2, orig: -1, creator: 1, category: 2, note: 3, status: 4, implemented: 5 };
+  function rowsToReels(rows) {
+    let map = null;
+    for (let i = 0; i < Math.min(rows.length, 5); i++) {
+      const m = rows[i].map(mapDbHeader);
+      if (m.includes('url') && !rows[i].some(c => parseIgUrl(c))) { map = m; break; }
+    }
+    const out = [];
+    const seen = new Set();
+    rows.forEach(cells => {
+      cells = cells.map(c => String(c == null ? '' : c).trim());
+      const urlIdx = cells.findIndex(c => parseIgUrl(c));
+      if (urlIdx < 0) return;
+      const ig = parseIgUrl(cells[urlIdx]);
+      if (seen.has(ig.key)) return;
+      seen.add(ig.key);
+      const r = {};
+      if (map && map[urlIdx] === 'url') {
+        cells.forEach((v, idx) => { if (map[idx] && map[idx] !== 'url') r[map[idx]] = v; });
+      } else {
+        Object.entries(DB_OFFSETS).forEach(([field, off]) => { r[field] = cells[urlIdx + off] || ''; });
+      }
+      const nr = parseInt(String(r.nr || '').replace(/\D/g, ''), 10);
+      out.push({
+        key: ig.key,
+        url: ig.url,
+        nr: isNaN(nr) ? 0 : nr,
+        added: r.added || '',
+        orig: r.orig || '',
+        creator: String(r.creator || '').replace(/^@/, '').replace(/^instagram_user$/, ''),
+        category: r.category || '',
+        note: r.note === '–' ? '' : (r.note || ''),
+        status: r.status || '',
+        implemented: /^(true|wahr|ja|x|1)$/i.test(r.implemented || '')
+      });
+    });
+    return out;
+  }
+  function parseDbCsv(text) { return rowsToReels(parseCSV(text)); }
+
+  // Kategorienreferenz: Nr | Emoji | Kategorie | Leit-Trigger | Beschreibung & Fokus
+  function rowsToCats(rows) {
+    let head = null;
+    const out = [];
+    const seen = new Set();
+    rows.forEach(cells => {
+      cells = cells.map(c => String(c == null ? '' : c).trim());
+      const keys = cells.map(looseKey);
+      const n = keys.findIndex(k => k === 'kategorie' || k === 'collection');
+      if (n >= 0 && (keys.some(k => k.includes('emoji')) || keys.some(k => k.includes('beschreibung')) || keys.some(k => k === 'nr'))) {
+        head = { name: n, emoji: keys.findIndex(k => k.includes('emoji')), desc: keys.findIndex(k => k.includes('beschreibung')) };
+        return;
+      }
+      let iName, iEmoji, iDesc;
+      if (head) { iName = head.name; iEmoji = head.emoji; iDesc = head.desc; }
+      else if (/^\d+\.?$/.test(cells[0] || '') && cells[2]) { iName = 2; iEmoji = 1; iDesc = cells[4] ? 4 : 3; }
+      else {
+        iName = cells.findIndex(c => /^AS_/i.test(c));
+        if (iName < 0) return;
+        iEmoji = iName - 1; iDesc = cells[iName + 2] ? iName + 2 : iName + 1;
+      }
+      const name = cells[iName] || '';
+      const k = looseKey(name);
+      if (!k || seen.has(k) || ['trash', 'offen', 'parken', 'geparkt', 'kategorie'].includes(k)) return;
+      seen.add(k);
+      const emoji = iEmoji >= 0 ? (cells[iEmoji] || '') : '';
+      out.push({
+        name,
+        emoji: /^\d+\.?$/.test(emoji) ? '' : emoji,
+        desc: iDesc >= 0 ? (cells[iDesc] || '') : ''
+      });
+    });
+    return out;
+  }
+  function parseCatCsv(text) { return rowsToCats(parseCSV(text)); }
+
+  // Nach jedem Sheet-Update: neue Reels, die jetzt im Sheet stehen, nicht doppelt führen
+  function afterSheetUpdate(reels) {
+    const inSheet = new Set(reels.map(r => r.key));
+    const before = db.local.reels.length;
+    db.local.reels = db.local.reels.filter(r => !inSheet.has(r.key));
+    reels.forEach(r => {
+      if (db.local.overrides[r.key] && db.local.overrides[r.key] === collectionKeyFromSheet(r.category)) delete db.local.overrides[r.key];
+    });
+    return before - db.local.reels.length;
+  }
+
+  // Eingefügte Zeilen (direkt aus Google Sheets kopiert) oder eine CSV-Datei übernehmen
+  function detectDelimiter(text) {
+    const first = (String(text).split(/\r?\n/).find(l => l.trim()) || '');
+    const count = ch => first.split(ch).length - 1;
+    if (count('\t') > 0) return '\t';
+    return count(';') > count(',') ? ';' : ',';
+  }
+  function importSheetText(text) {
+    text = String(text || '').replace(/^﻿/, '');
+    const rows = parseCSV(text, detectDelimiter(text));
+    const dbRows = [], catRows = [];
+    rows.forEach(r => {
+      const keys = r.map(looseKey);
+      const isDbHeader = keys.some(k => k.includes('url')) && keys.some(k => k.includes('kategorie'));
+      if (isDbHeader || r.some(c => parseIgUrl(c))) dbRows.push(r); else catRows.push(r);
+    });
+    const reels = dbRows.length ? rowsToReels(dbRows) : [];
+    const cats = catRows.length ? rowsToCats(catRows) : [];
+    if (!reels.length && !cats.length) throw new Error('Keine passenden Zeilen erkannt – bitte Zeilen direkt aus dem Sheet kopieren.');
+    if (reels.length) db.sheet.reels = reels;
+    if (cats.length) db.sheet.categories = cats;
+    db.sheet.fetchedAt = Date.now();
+    db.sheet.error = '';
+    db.sheet.pasted = true;
+    const moved = reels.length ? afterSheetUpdate(reels) : 0;
+    saveDb();
+    return { reels: reels.length, cats: cats.length, moved };
+  }
+
+  let syncing = false;
+  async function syncSheet(silent) {
+    if (!db.settings.dbUrl || IS_PREVIEW) {
+      if (!silent) {
+        if (db.sheet.pasted) toast('Daten sind eingefügt – zum Aktualisieren unter ⚙️ neu einfügen');
+        else { toast('Unter ⚙️ dein Sheet verbinden oder Zeilen einfügen'); go('#/settings'); }
+      }
+      return;
+    }
+    if (syncing) return;
+    syncing = true;
+    render();
+    try {
+      const reels = parseDbCsv(await fetchText(toCsvUrl(db.settings.dbUrl)));
+      let categories = db.sheet.categories;
+      if (db.settings.catUrl) categories = parseCatCsv(await fetchText(toCsvUrl(db.settings.catUrl)));
+      db.sheet = { reels, categories, fetchedAt: Date.now(), error: '' };
+      const moved = afterSheetUpdate(reels);
+      saveDb();
+      if (!silent || moved) toast(`✅ ${reels.length} Reels aus dem Sheet geladen${moved ? ` · ${moved} ${moved === 1 ? 'neues ist' : 'neue sind'} jetzt im Sheet` : ''}`);
+    } catch (e) {
+      db.sheet.error = String((e && e.message) || e);
+      saveDb();
+      if (!silent) toast('❌ ' + (navigator.onLine ? db.sheet.error : 'Keine Internetverbindung'));
+    } finally {
+      syncing = false;
+      render();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Datenmodell: Reels & Collections
+  // ---------------------------------------------------------------------------
+  function collectionKeyFromSheet(value) {
+    const k = looseKey(value);
+    if (!k || k === 'offen' || k === 'parken' || k === 'geparkt') return INBOX;
+    if (k === 'trash') return TRASH;
+    return k;
+  }
+  function getReels() {
+    const out = [];
+    const seen = new Set();
+    db.sheet.reels.forEach(r => {
+      if (seen.has(r.key)) return;
+      seen.add(r.key);
+      out.push({ ...r, source: 'sheet', collection: db.local.overrides[r.key] || collectionKeyFromSheet(r.category), sort: r.nr || 0 });
+    });
+    db.local.reels.forEach(r => {
+      if (seen.has(r.key)) return;
+      seen.add(r.key);
+      out.push({
+        key: r.key, url: r.url, nr: 0,
+        added: fmtDate(r.addedAt), orig: fmtDateTime(r.addedAt),
+        creator: r.creator || '', note: r.note || '', category: '',
+        source: 'local', collection: r.collection || INBOX, sort: 1e12 + r.addedAt
+      });
+    });
+    return out;
+  }
+  function getCollections(reels) {
+    reels = reels || getReels();
+    const map = new Map();
+    const add = (name, emoji, desc, src) => {
+      const key = looseKey(name);
+      if (!key || ['offen', 'parken', 'geparkt', 'trash', 'inbox', 'kategorie'].includes(key) || map.has(key)) return;
+      const meta = db.local.meta[key] || {};
+      map.set(key, { key, sheetName: name, name: meta.name || name, emoji: meta.emoji || emoji || '📁', desc: desc || '', src, count: 0 });
+    };
+    db.sheet.categories.forEach(c => add(c.name, c.emoji, c.desc, 'sheet'));
+    db.local.collections.forEach(c => add(c.name, c.emoji, '', 'local'));
+    reels.forEach(r => {
+      if (r.source === 'sheet' && r.collection === collectionKeyFromSheet(r.category) && r.collection !== INBOX && r.collection !== TRASH) add(r.category, '', '', 'sheet');
+    });
+    reels.forEach(r => { const c = map.get(r.collection); if (c) c.count++; });
+    return [...map.values()];
+  }
+  // Reels einer Collection (Inbox = unsortiert/geparkt + Reels ohne gültige Collection)
+  function reelsIn(key, reels, cols) {
+    reels = reels || getReels();
+    cols = cols || getCollections(reels);
+    const valid = new Set(cols.map(c => c.key));
+    const list = key === INBOX
+      ? reels.filter(r => r.collection === INBOX || (r.collection !== TRASH && !valid.has(r.collection)))
+      : reels.filter(r => r.collection === key);
+    return sortReels(list);
+  }
+  function sortReels(list) {
+    const dir = db.local.sortNewest ? -1 : 1;
+    return list.slice().sort((a, b) => (a.sort - b.sort) * dir);
+  }
+  function collectionLabel(key, cols) {
+    if (key === INBOX) return { emoji: '📥', name: 'Inbox' };
+    if (key === TRASH) return { emoji: '🗑️', name: 'Trash' };
+    const c = (cols || getCollections()).find(x => x.key === key);
+    return c ? { emoji: c.emoji, name: c.name } : { emoji: '📥', name: 'Inbox' };
+  }
+  function findReel(key) { return getReels().find(r => r.key === key); }
+
+  function setReelCollection(reelKey, collectionKey) {
+    const local = db.local.reels.find(r => r.key === reelKey);
+    if (local) {
+      local.collection = collectionKey;
+    } else {
+      const sheetReel = db.sheet.reels.find(r => r.key === reelKey);
+      if (!sheetReel) return;
+      if (collectionKeyFromSheet(sheetReel.category) === collectionKey) delete db.local.overrides[reelKey];
+      else db.local.overrides[reelKey] = collectionKey;
+    }
+    saveDb();
+  }
+  function createCollection(name, emoji) {
+    name = String(name || '').trim();
+    if (!name) return null;
+    const key = looseKey(name);
+    if (!key) return null;
+    if (getCollections().some(c => c.key === key) || ['inbox', 'offen', 'trash', 'parken'].includes(key)) {
+      toast(`„${name}“ gibt es schon`);
+      return null;
+    }
+    db.local.collections.push({ name, emoji: emoji || '📁', createdAt: Date.now() });
+    saveDb();
+    return key;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Router (Hash) – damit die Zurück-Taste am Handy funktioniert
+  // ---------------------------------------------------------------------------
+  let searchQuery = '';
+  let viewerCtx = null;  // {keys, idx, title}
+  let listLimit = PAGE_SIZE;
+
+  let memStack = ['#/'];
+  function currentHash() { return IS_PREVIEW ? memStack[memStack.length - 1] : location.hash; }
+  function route() {
+    const h = currentHash().replace(/^#\/?/, '');
+    const [name, ...rest] = h.split('/');
+    return { name: name || 'home', arg: decodeURIComponent(rest.join('/') || '') };
+  }
+  function onRouteChange() { listLimit = PAGE_SIZE; closeSheet(); render(); window.scrollTo(0, 0); }
+  function go(hash) {
+    if (IS_PREVIEW) { if (currentHash() !== hash) memStack.push(hash); onRouteChange(); return; }
+    if (location.hash !== hash) location.hash = hash; else render();
+  }
+  function goBack() {
+    if (IS_PREVIEW) { if (memStack.length > 1) memStack.pop(); onRouteChange(); return; }
+    if (history.length > 1) history.back(); else go('#/');
+  }
+  function replaceRoute(hash) {
+    if (IS_PREVIEW) { memStack[memStack.length - 1] = hash; onRouteChange(); return; }
+    location.replace(hash);
+  }
+  window.addEventListener('hashchange', () => { if (!IS_PREVIEW) onRouteChange(); });
+
+  function render() {
+    const r = route();
+    $('#fab').style.display = (r.name === 'home' || r.name === 'c') ? '' : 'none';
+    if (r.name !== 'v') $('#viewer-root').innerHTML = '';
+    if (r.name === 'c') return renderCollection(r.arg);
+    if (r.name === 'v') return renderViewer();
+    if (r.name === 'settings') return renderSettings();
+    return renderHome();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Startseite: Suche + Collections
+  // ---------------------------------------------------------------------------
+  function syncStatusHtml() {
+    if (!db.settings.dbUrl || IS_PREVIEW) {
+      return db.sheet.reels.length
+        ? `<span class="dot"></span> Sheet-Daten ${timeAgo(db.sheet.fetchedAt)} eingefügt · ${db.sheet.reels.length} Reels`
+        : `<span class="dot off"></span> Noch keine Sheet-Daten`;
+    }
+    if (syncing) return `<span class="dot"></span> Lade Sheet …`;
+    if (db.sheet.error) return `<span class="dot err"></span> Sheet nicht geladen (${timeAgo(db.sheet.fetchedAt)} zuletzt ok)`;
+    return `<span class="dot"></span> Sheet ${timeAgo(db.sheet.fetchedAt)} geladen · ${db.sheet.reels.length} Reels`;
+  }
+  function renderHome() {
+    $('#topbar').innerHTML = `
+      <img class="logo" src="icon-192.png" alt="">
+      <div class="title"><h1>Reel Vault</h1></div>
+      <button class="icon-btn ${syncing ? 'spinning' : ''}" id="btn-sync" title="Sheet neu laden" aria-label="Sheet neu laden"><span>⟳</span></button>
+      <button class="icon-btn" id="btn-settings" title="Einstellungen" aria-label="Einstellungen">⚙️</button>`;
+    $('#btn-sync').onclick = () => syncSheet(false);
+    $('#btn-settings').onclick = () => go('#/settings');
+
+    const reels = getReels();
+    const cols = getCollections(reels);
+    const visible = reels.filter(r => r.collection !== TRASH);
+    let html = `
+      <label class="search">
+        <span>🔎</span>
+        <input id="search" type="search" placeholder="Suchen: Account, Notiz, #Nr …" value="${esc(searchQuery)}" autocomplete="off" enterkeyhint="search">
+        ${searchQuery ? '<button id="search-clear" class="icon-btn" style="width:30px;height:30px;font-size:14px" aria-label="Suche leeren">✕</button>' : ''}
+      </label>
+      <div class="status-line">${syncStatusHtml()}</div>`;
+
+    if (searchQuery.trim()) {
+      const results = searchReels(searchQuery, visible, cols);
+      html += `<div class="section-title">${results.length} Treffer</div>`;
+      html += results.length
+        ? `<div class="list">${results.slice(0, listLimit).map((r, i) => reelCardHtml(r, i, cols, true)).join('')}</div>${moreButtonHtml(results.length)}`
+        : `<div class="empty"><div class="big">🤷</div>Nichts gefunden.</div>`;
+      $('#view').innerHTML = html;
+      bindCards(results, `Suche: ${searchQuery}`);
+    } else {
+      if (!db.settings.dbUrl && reels.length === 0) {
+        html += `
+          <div class="card">
+            <h2>👋 Willkommen!</h2>
+            <p>${IS_PREVIEW ? 'Füge die Zeilen aus deinem Google Sheet ein' : 'Verbinde dein Google Sheet'}, dann erscheinen hier alle Reels aus deiner Datenbank – sortiert nach deinen Collections.</p>
+            <button class="btn primary block" id="btn-connect">${IS_PREVIEW ? 'Sheet-Zeilen einfügen' : 'Google Sheet verbinden'}</button>
+          </div>`;
+      }
+      const inbox = reelsIn(INBOX, reels, cols);
+      html += `<div class="grid">`;
+      if (inbox.length) {
+        html += `<button class="tile inbox" data-col="${INBOX}"><div class="emoji">📥</div><div><div class="name">Inbox</div><div class="count">${inbox.length} unsortiert</div></div></button>`;
+      }
+      cols.forEach(c => {
+        html += `<button class="tile" data-col="${esc(c.key)}"><div class="emoji">${esc(c.emoji)}</div><div><div class="name">${esc(c.name)}</div><div class="count">${c.count} ${c.count === 1 ? 'Reel' : 'Reels'}</div></div></button>`;
+      });
+      html += `<button class="tile add" id="btn-new-col"><div><div class="emoji">＋</div><div class="name" style="margin-top:6px">Neue Collection</div></div></button>`;
+      html += `</div>`;
+      if (visible.length) html += `<div class="hint" style="margin:14px 2px 0">Insgesamt ${visible.length} Reels in ${cols.length} Collections.</div>`;
+      $('#view').innerHTML = html;
+      document.querySelectorAll('[data-col]').forEach(el => el.onclick = () => go('#/c/' + encodeURIComponent(el.dataset.col)));
+      $('#btn-new-col').onclick = () => openNewCollectionSheet(key => { if (key) go('#/c/' + encodeURIComponent(key)); });
+      const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
+    }
+
+    const input = $('#search');
+    input.oninput = () => {
+      searchQuery = input.value;
+      listLimit = PAGE_SIZE;
+      const pos = input.selectionStart;
+      renderHome();
+      const again = $('#search'); again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {}
+    };
+    const clr = $('#search-clear'); if (clr) clr.onclick = e => { e.preventDefault(); searchQuery = ''; renderHome(); };
+  }
+
+  function searchReels(q, reels, cols) {
+    const raw = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const exactNrs = raw.filter(t => /^#\d+$/.test(t)).map(t => Number(t.slice(1)));  // "#51" = genau Beitrag 51
+    const terms = raw.filter(t => !/^#\d+$/.test(t)).map(t => t.replace(/^#/, ''));
+    const names = new Map(cols.map(c => [c.key, `${c.name} ${c.sheetName}`.toLowerCase()]));
+    return sortReels(reels.filter(r => {
+      if (exactNrs.length && !exactNrs.includes(r.nr)) return false;
+      const hay = [
+        r.creator, '@' + r.creator, r.note, r.key, r.orig, r.added,
+        r.nr ? `beitrag ${r.nr} ${r.nr}` : '',
+        names.get(r.collection) || (r.collection === INBOX ? 'inbox offen' : '')
+      ].join(' ').toLowerCase();
+      return terms.every(t => hay.includes(t));
+    }));
+  }
+
+  function reelCardHtml(r, idx, cols, showCollection) {
+    const lbl = collectionLabel(r.collection, cols);
+    const meta = [];
+    if (r.nr) meta.push(`#${r.nr}`);
+    if (showCollection) meta.push(`${lbl.emoji} ${lbl.name}`);
+    if (r.implemented) meta.push('✅ umgesetzt');
+    return `
+      <button class="reel-card" data-idx="${idx}">
+        <div class="thumb">${showCollection ? esc(lbl.emoji) : '▶'}</div>
+        <div class="rc-body">
+          <div class="rc-top">
+            <span class="rc-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}${r.source === 'local' ? '<span class="badge-new">NEU</span>' : ''}</span>
+            <span class="rc-date">${esc((r.orig || r.added || '').split(' ')[0])}</span>
+          </div>
+          ${r.note ? `<div class="rc-note">${esc(r.note)}</div>` : ''}
+          ${meta.length ? `<div class="rc-meta">${esc(meta.join(' · '))}</div>` : ''}
+        </div>
+      </button>`;
+  }
+  function moreButtonHtml(total) {
+    return total > listLimit ? `<button class="btn block" id="btn-more" style="margin-top:10px">Weitere ${Math.min(PAGE_SIZE, total - listLimit)} anzeigen</button>` : '';
+  }
+  function bindCards(list, title) {
+    document.querySelectorAll('.reel-card').forEach(el => {
+      el.onclick = () => openViewer(list.map(r => r.key), Number(el.dataset.idx), title);
+    });
+    const more = $('#btn-more');
+    if (more) more.onclick = () => { listLimit += PAGE_SIZE; render(); };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collection-Ansicht
+  // ---------------------------------------------------------------------------
+  function renderCollection(key) {
+    const reels = getReels();
+    const cols = getCollections(reels);
+    const col = cols.find(c => c.key === key);
+    if (key !== INBOX && !col) { go('#/'); return; }
+    const lbl = collectionLabel(key, cols);
+    const list = reelsIn(key, reels, cols);
+
+    $('#topbar').innerHTML = `
+      <button class="icon-btn" id="btn-back" aria-label="Zurück">←</button>
+      <div class="title">
+        <div class="main">${esc(lbl.emoji)} ${esc(lbl.name)}</div>
+        <div class="sub">${list.length} ${list.length === 1 ? 'Reel' : 'Reels'}${key === INBOX ? ' · unsortiert & geparkt' : (col && col.desc ? ' · ' + esc(col.desc) : '')}</div>
+      </div>
+      ${key !== INBOX ? '<button class="icon-btn" id="btn-edit-col" title="Collection bearbeiten" aria-label="Collection bearbeiten">✏️</button>' : ''}`;
+    $('#btn-back').onclick = () => goBack();
+    const be = $('#btn-edit-col'); if (be) be.onclick = () => openEditCollectionSheet(key);
+
+    let html = '';
+    if (list.length) {
+      html += `
+        <div class="toolbar">
+          <button class="btn primary" id="btn-play" style="flex:1">▶ Nacheinander ansehen</button>
+          <button class="btn" id="btn-sort" title="Sortierung ändern">${db.local.sortNewest ? '↓ Neueste' : '↑ Älteste'}</button>
+        </div>
+        <div class="list">${list.slice(0, listLimit).map((r, i) => reelCardHtml(r, i, cols, false)).join('')}</div>
+        ${moreButtonHtml(list.length)}`;
+    } else {
+      html += `<div class="empty"><div class="big">${esc(lbl.emoji)}</div>Noch keine Reels in dieser Collection.<br><br>Teile ein Reel aus Instagram mit „Reel Vault“ oder tippe auf ＋.</div>`;
+    }
+    $('#view').innerHTML = html;
+    bindCards(list, `${lbl.emoji} ${lbl.name}`);
+    const play = $('#btn-play'); if (play) play.onclick = () => openViewer(list.map(r => r.key), 0, `${lbl.emoji} ${lbl.name}`);
+    const sort = $('#btn-sort'); if (sort) sort.onclick = () => { db.local.sortNewest = !db.local.sortNewest; saveDb(); render(); };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Viewer: Reels nacheinander ansehen
+  // ---------------------------------------------------------------------------
+  function openViewer(keys, idx, title) {
+    viewerCtx = { keys, idx: Math.max(0, Math.min(idx, keys.length - 1)), title };
+    go('#/v');
+  }
+  function renderViewer() {
+    if (!viewerCtx || !viewerCtx.keys.length) { replaceRoute('#/'); return; }
+    const cols = getCollections();
+    const key = viewerCtx.keys[viewerCtx.idx];
+    const r = findReel(key);
+    if (!r) { viewerCtx.keys.splice(viewerCtx.idx, 1); viewerCtx.idx = Math.min(viewerCtx.idx, viewerCtx.keys.length - 1); return renderViewer(); }
+    const lbl = collectionLabel(r.collection, cols);
+    const info = [r.creator ? '@' + r.creator : '', (r.orig || r.added || '').split(' ')[0], r.nr ? '#' + r.nr : ''].filter(Boolean).join(' · ');
+    const embed = r.url + 'embed/captioned/';
+    const total = viewerCtx.keys.length;
+
+    $('#viewer-root').innerHTML = `
+      <div class="viewer" id="viewer">
+        <div class="topbar">
+          <button class="icon-btn" id="v-back" aria-label="Zurück">←</button>
+          <div class="title">
+            <div class="main">${viewerCtx.idx + 1} / ${total} · ${esc(viewerCtx.title || '')}</div>
+            <div class="sub">${esc(info || 'Instagram-Beitrag')}</div>
+          </div>
+          <button class="btn small" id="v-move" title="In andere Collection verschieben">${esc(lbl.emoji)} ${esc(lbl.name)}</button>
+        </div>
+        ${IS_PREVIEW ? `
+        <div class="frame-wrap pv-wrap">
+          <div class="pv">
+            <div class="pv-emoji">${esc(lbl.emoji)}</div>
+            <div class="pv-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}</div>
+            ${r.note ? `<div class="pv-note">${esc(r.note)}</div>` : ''}
+            <a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener">▶ In Instagram ansehen</a>
+            <p class="hint">Vorschau: Hier darf Instagram nicht eingebettet werden. In der installierten App läuft das Reel direkt an dieser Stelle.</p>
+          </div>
+        </div>` : `
+        <div class="frame-wrap">
+          <div class="loading" id="v-loading">Reel wird geladen …</div>
+          <iframe id="v-frame" src="${esc(embed)}" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Instagram-Reel"></iframe>
+        </div>`}
+        <div class="bottombar" id="v-bar">
+          <button class="btn nav-btn" id="v-prev" ${viewerCtx.idx === 0 ? 'disabled' : ''} aria-label="Vorheriges Reel">‹</button>
+          <a class="btn" id="v-open" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Instagram</a>
+          <button class="btn" id="v-move2">📁 Verschieben</button>
+          <button class="btn nav-btn primary" id="v-next" ${viewerCtx.idx >= total - 1 ? 'disabled' : ''} aria-label="Nächstes Reel">›</button>
+        </div>
+      </div>`;
+    const frame = $('#v-frame');
+    if (frame) frame.onload = () => { const l = $('#v-loading'); if (l) l.style.opacity = '0'; };
+    $('#v-back').onclick = () => goBack();
+    $('#v-prev').onclick = () => stepViewer(-1);
+    $('#v-next').onclick = () => stepViewer(1);
+    const move = () => openMoveSheet(key, () => renderViewer());
+    $('#v-move').onclick = move;
+    $('#v-move2').onclick = move;
+    bindSwipe($('#v-bar'));
+    bindSwipe(document.querySelector('#viewer .topbar'));
+  }
+  function stepViewer(dir) {
+    if (!viewerCtx) return;
+    const next = viewerCtx.idx + dir;
+    if (next < 0 || next >= viewerCtx.keys.length) return;
+    viewerCtx.idx = next;
+    renderViewer();
+  }
+  // Wischen über die Leisten (über dem Reel selbst gehört die Geste Instagram)
+  function bindSwipe(el) {
+    if (!el) return;
+    let x0 = null, y0 = null;
+    el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    el.addEventListener('touchend', e => {
+      if (x0 === null) return;
+      const dx = e.changedTouches[0].clientX - x0;
+      const dy = e.changedTouches[0].clientY - y0;
+      x0 = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) stepViewer(dx < 0 ? 1 : -1);
+    }, { passive: true });
+  }
+  window.addEventListener('keydown', e => {
+    if (route().name !== 'v' || $('#sheet').classList.contains('open')) return;
+    if (e.key === 'ArrowRight') stepViewer(1);
+    if (e.key === 'ArrowLeft') stepViewer(-1);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Bottom Sheets
+  // ---------------------------------------------------------------------------
+  function openSheet(html) {
+    $('#sheet').innerHTML = `<div class="grip"></div>${html}`;
+    $('#backdrop').classList.add('open');
+    $('#sheet').classList.add('open');
+    const close = $('#sheet [data-close]');
+    if (close) close.onclick = closeSheet;
+  }
+  function closeSheet() {
+    $('#backdrop').classList.remove('open');
+    $('#sheet').classList.remove('open');
+  }
+  $('#backdrop').onclick = closeSheet;
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
+
+  function askConfirm(text, yesLabel, onYes) {
+    openSheet(`
+      <h3>Sicher? <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <p style="color:#c3cad9; margin:0 0 14px">${esc(text)}</p>
+      <div class="toolbar" style="margin:0">
+        <button class="btn" id="cf-no" style="flex:1">Abbrechen</button>
+        <button class="btn danger" id="cf-yes" style="flex:1">${esc(yesLabel)}</button>
+      </div>`);
+    $('#cf-no').onclick = closeSheet;
+    $('#cf-yes').onclick = () => { closeSheet(); onYes(); };
+  }
+
+  function collectionChipsHtml(selected, cols, withInbox) {
+    let html = '';
+    if (withInbox) html += `<button class="chip ${selected === INBOX ? 'active' : ''}" data-chip="${INBOX}">📥 Inbox</button>`;
+    cols.forEach(c => { html += `<button class="chip ${selected === c.key ? 'active' : ''}" data-chip="${esc(c.key)}">${esc(c.emoji)} ${esc(c.name)}</button>`; });
+    html += `<button class="chip add" data-chip-new>＋ Neue Collection</button>`;
+    return html;
+  }
+
+  // Reel speichern (aus "Teilen" oder per ＋)
+  function openAddSheet(prefillUrl, prefillCreator) {
+    let selected = INBOX;
+    const draw = (url, creator, note) => {
+      const cols = getCollections();
+      const ig = parseIgUrl(url);
+      const existing = ig ? findReel(ig.key) : null;
+      let notice = '';
+      if (existing) {
+        const lbl = collectionLabel(existing.collection, cols);
+        notice = `<div class="notice">Dieses Reel ist schon gespeichert – in <b>${esc(lbl.emoji)} ${esc(lbl.name)}</b>${existing.nr ? ` (#${existing.nr})` : ''}. Wählst du unten eine Collection, wird es dorthin verschoben.</div>`;
+        if (selected === INBOX && existing.collection !== INBOX) selected = existing.collection;
+      }
+      openSheet(`
+        <h3>Reel speichern <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+        ${notice}
+        <label class="field"><span>Instagram-Link</span><input class="input" id="add-url" type="url" inputmode="url" placeholder="https://www.instagram.com/reel/…" value="${esc(url || '')}"></label>
+        <div class="field"><span>Collection</span></div>
+        <div class="chips" id="add-chips">${collectionChipsHtml(selected, cols, true)}</div>
+        <details ${creator || note ? 'open' : ''}>
+          <summary>Account & Notiz (optional)</summary>
+          <label class="field" style="margin-top:8px"><span>Account</span><input class="input" id="add-creator" placeholder="@account" value="${esc(creator || '')}"></label>
+          <label class="field"><span>Notiz</span><textarea class="input" id="add-note" placeholder="Warum ist das Reel interessant?">${esc(note || '')}</textarea></label>
+        </details>
+        <button class="btn primary block" id="add-save" style="margin-top:8px">Speichern</button>`);
+      const readFields = () => [$('#add-url').value, $('#add-creator').value, $('#add-note').value];
+      document.querySelectorAll('#add-chips [data-chip]').forEach(el => el.onclick = () => { selected = el.dataset.chip; draw(...readFields()); });
+      $('#add-chips [data-chip-new]').onclick = () => {
+        const fields = readFields();
+        openNewCollectionSheet(key => { if (key) selected = key; draw(...fields); });
+      };
+      $('#add-url').onchange = () => draw(...readFields());
+      $('#add-save').onclick = () => {
+        const [u, c, n] = readFields();
+        const parsed = parseIgUrl(u);
+        if (!parsed) { toast('Das ist kein gültiger Instagram-Link'); return; }
+        const already = findReel(parsed.key);
+        if (already) {
+          setReelCollection(parsed.key, selected);
+          const local = db.local.reels.find(r => r.key === parsed.key);
+          if (local) { if (c.trim()) local.creator = c.trim().replace(/^@/, ''); if (n.trim()) local.note = n.trim(); saveDb(); }
+        } else {
+          db.local.reels.push({ key: parsed.key, url: parsed.url, collection: selected, creator: c.trim().replace(/^@/, ''), note: n.trim(), addedAt: Date.now() });
+          saveDb();
+        }
+        const lbl = collectionLabel(selected);
+        closeSheet();
+        toast(`Gespeichert in ${lbl.emoji} ${lbl.name}`);
+        render();
+      };
+    };
+    draw(prefillUrl || '', prefillCreator || '', '');
+  }
+
+  function openMoveSheet(reelKey, after) {
+    const r = findReel(reelKey);
+    if (!r) return;
+    const cols = getCollections();
+    openSheet(`
+      <h3>Verschieben nach … <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <div class="chips" id="move-chips">${collectionChipsHtml(r.collection, cols, true)}</div>
+      ${r.source === 'sheet' ? '<p class="hint">Reels aus dem Sheet: Die Änderung gilt in der App. Fürs Sheet findest du sie unter ⚙️ → „Änderungen fürs Sheet“.</p>' : ''}`);
+    const pick = key => {
+      setReelCollection(reelKey, key);
+      closeSheet();
+      const lbl = collectionLabel(key);
+      toast(`Verschoben nach ${lbl.emoji} ${lbl.name}`);
+      if (after) after();
+    };
+    document.querySelectorAll('#move-chips [data-chip]').forEach(el => el.onclick = () => pick(el.dataset.chip));
+    $('#move-chips [data-chip-new]').onclick = () => openNewCollectionSheet(key => { if (key) pick(key); else openMoveSheet(reelKey, after); });
+  }
+
+  function openNewCollectionSheet(done) {
+    openSheet(`
+      <h3>Neue Collection <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <div style="display:flex; gap:8px">
+        <label class="field" style="width:76px"><span>Emoji</span><input class="input" id="nc-emoji" value="📁" maxlength="8" style="text-align:center; font-size:20px"></label>
+        <label class="field" style="flex:1"><span>Name</span><input class="input" id="nc-name" placeholder="z. B. AS_Travel" autocomplete="off"></label>
+      </div>
+      <p class="hint">Tipp: Damit die Collection auch im Sheet auswählbar ist, trag denselben Namen in deiner Kategorienreferenz ein.</p>
+      <button class="btn primary block" id="nc-save" style="margin-top:6px">Anlegen</button>`);
+    setTimeout(() => $('#nc-name').focus(), 150);
+    $('#sheet [data-close]').onclick = () => { closeSheet(); if (done) done(null); };
+    const save = () => {
+      const key = createCollection($('#nc-name').value, $('#nc-emoji').value.trim());
+      if (!key) return;
+      closeSheet();
+      toast('Collection angelegt');
+      if (done) done(key); else render();
+    };
+    $('#nc-save').onclick = save;
+    $('#nc-name').onkeydown = e => { if (e.key === 'Enter') save(); };
+  }
+
+  function openEditCollectionSheet(key) {
+    const cols = getCollections();
+    const col = cols.find(c => c.key === key);
+    if (!col) return;
+    const isLocal = col.src === 'local';
+    openSheet(`
+      <h3>Collection bearbeiten <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <div style="display:flex; gap:8px">
+        <label class="field" style="width:76px"><span>Emoji</span><input class="input" id="ec-emoji" value="${esc(col.emoji)}" maxlength="8" style="text-align:center; font-size:20px"></label>
+        <label class="field" style="flex:1"><span>Anzeigename</span><input class="input" id="ec-name" value="${esc(col.name)}"></label>
+      </div>
+      ${!isLocal ? `<p class="hint">Kommt aus deinem Sheet („${esc(col.sheetName)}“). Der Anzeigename gilt nur in der App, im Sheet bleibt der Name gleich.</p>` : ''}
+      <button class="btn primary block" id="ec-save" style="margin-top:6px">Speichern</button>
+      ${isLocal ? `<button class="btn danger block" id="ec-delete" style="margin-top:8px">Collection löschen${col.count ? ` (${col.count} Reels → Inbox)` : ''}</button>` : ''}`);
+    $('#ec-save').onclick = () => {
+      const name = $('#ec-name').value.trim() || col.sheetName;
+      const emoji = $('#ec-emoji').value.trim() || '📁';
+      db.local.meta[key] = { name: name === col.sheetName ? undefined : name, emoji };
+      if (!db.local.meta[key].name) delete db.local.meta[key].name;
+      saveDb();
+      closeSheet();
+      toast('Gespeichert');
+      render();
+    };
+    const del = $('#ec-delete');
+    if (del) del.onclick = () => askConfirm(`„${col.name}“ wirklich löschen? Die Reels darin landen in der Inbox.`, 'Löschen', () => {
+      db.local.collections = db.local.collections.filter(c => looseKey(c.name) !== key);
+      db.local.reels.forEach(r => { if (r.collection === key) r.collection = INBOX; });
+      Object.keys(db.local.overrides).forEach(k => { if (db.local.overrides[k] === key) db.local.overrides[k] = INBOX; });
+      delete db.local.meta[key];
+      saveDb();
+      closeSheet();
+      toast('Collection gelöscht');
+      go('#/');
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Einstellungen: Sheet verbinden, Export fürs Sheet, Sicherung
+  // ---------------------------------------------------------------------------
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (route().name === 'settings') render(); });
+
+  function newRowsForSheet() {
+    const cols = getCollections();
+    const inSheet = new Set(db.sheet.reels.map(r => r.key));
+    const maxNr = db.sheet.reels.reduce((m, r) => Math.max(m, r.nr || 0), 0);
+    return db.local.reels
+      .filter(r => !inSheet.has(r.key))
+      .sort((a, b) => a.addedAt - b.addedAt)
+      .map((r, i) => {
+        const col = cols.find(c => c.key === r.collection);
+        return [
+          `Beitrag ${maxNr + i + 1}`,
+          fmtDate(r.addedAt),
+          fmtDateTime(r.addedAt),
+          r.url,
+          r.creator ? '@' + r.creator : '',
+          col ? col.sheetName : 'Offen',
+          r.note || '–',
+          col ? 'Sortiert' : 'Offen',
+          ''
+        ].map(sanitizeCell).join('\t');
+      });
+  }
+  function changesForSheet() {
+    const cols = getCollections();
+    return db.sheet.reels
+      .filter(r => db.local.overrides[r.key] && db.local.overrides[r.key] !== collectionKeyFromSheet(r.category))
+      .map(r => {
+        const to = db.local.overrides[r.key];
+        const col = cols.find(c => c.key === to);
+        const name = to === INBOX ? 'Offen' : to === TRASH ? 'Trash' : (col ? col.sheetName : to);
+        return `${r.nr ? 'Beitrag ' + r.nr : r.url}: ${r.category || 'Offen'} → ${name}`;
+      });
+  }
+
+  function renderSettings() {
+    $('#topbar').innerHTML = `
+      <button class="icon-btn" id="btn-back" aria-label="Zurück">←</button>
+      <div class="title"><div class="main">Einstellungen</div></div>`;
+    $('#btn-back').onclick = () => goBack();
+
+    const rows = newRowsForSheet();
+    const changes = changesForSheet();
+    const standalone = window.matchMedia('(display-mode: standalone)').matches;
+
+    // Karte: Zeilen direkt aus dem Sheet einfügen (Vorschau: einziger Weg · App: Alternative zum Link)
+    const pasteCard = `
+      <div class="card">
+        <h2>📋 Sheet-Zeilen einfügen</h2>
+        <p>${IS_PREVIEW ? 'So holst du deine Daten in die Vorschau:' : 'Alternative ohne „Im Web veröffentlichen“:'} Im Google Sheet im Blatt <b>Reels-Datenbank</b> die Spalten A–I markieren (auf die Buchstaben oben klicken), kopieren (Strg+C) und hier einfügen. Danach dasselbe mit der <b>Kategorienreferenz</b> – sie bestimmt Emojis, Beschreibungen & Reihenfolge der Collections.</p>
+        <textarea class="input" id="set-paste" rows="5" placeholder="Hier einfügen (Strg+V) …"></textarea>
+        <div class="toolbar" style="margin:10px 0 0">
+          <button class="btn primary" id="set-paste-go" style="flex:1">Übernehmen</button>
+          <label class="btn" style="flex:1">📄 CSV-Datei wählen<input type="file" id="set-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>
+        </div>
+        <div class="status-line" style="margin:10px 2px 0">${syncStatusHtml()}</div>
+        ${!IS_PREVIEW && db.settings.dbUrl ? '<p class="hint" style="margin-top:4px">Hinweis: Ist oben ein Link hinterlegt, ersetzt das nächste automatische Laden die eingefügten Daten.</p>' : ''}
+      </div>`;
+
+    const urlCard = IS_PREVIEW ? '' : `
+      <div class="card">
+        <h2>📊 Google Sheet</h2>
+        <p>Die App liest deine Reels-Datenbank direkt aus dem Sheet – bei jedem Öffnen automatisch.</p>
+        <label class="field"><span>Link „Reels-Datenbank“ (CSV)</span><input class="input" id="set-db" type="url" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?gid=…&output=csv" value="${esc(db.settings.dbUrl)}"></label>
+        <label class="field"><span>Link „Kategorienreferenz“ (CSV, optional)</span><input class="input" id="set-cat" type="url" placeholder="für Emojis & Reihenfolge deiner Collections" value="${esc(db.settings.catUrl)}"></label>
+        <button class="btn primary block" id="set-save">Speichern & Sheet laden</button>
+        <div class="status-line" style="margin:10px 2px 0">${syncStatusHtml()}</div>
+        ${db.sheet.error ? `<div class="notice" style="margin-top:10px">${esc(db.sheet.error)}</div>` : ''}
+        <details style="margin-top:8px">
+          <summary>So bekommst du den Link</summary>
+          <ol>
+            <li>Google Sheet am PC öffnen → <b>Datei → Freigeben → Im Web veröffentlichen</b>.</li>
+            <li>Statt „Gesamtes Dokument“ das Blatt <b>Reels-Datenbank</b> wählen, rechts <b>Kommagetrennte Werte (.csv)</b>.</li>
+            <li><b>Veröffentlichen</b> → den angezeigten Link kopieren und oben einfügen.</li>
+            <li>Für die Kategorienreferenz dasselbe mit diesem Blatt wiederholen.</li>
+          </ol>
+          <p class="hint" style="margin-top:6px">Wer den Link kennt, kann die Tabelle lesen (nicht bearbeiten). Der Link ist zufällig und nirgends verzeichnet.</p>
+        </details>
+      </div>`;
+
+    $('#view').innerHTML = `
+      ${IS_PREVIEW ? `<div class="notice info">👀 <b>Vorschau-Modus.</b> Hier kann die App dein Sheet nicht direkt abrufen und Instagram nicht einbetten – füge die Zeilen unten ein. Alles andere funktioniert wie in der echten App.</div>` : ''}
+      ${IS_PREVIEW ? pasteCard : urlCard + pasteCard}
+
+      <div class="card">
+        <h2>➕ Neue Reels fürs Sheet</h2>
+        <p>${rows.length ? `${rows.length} neue ${rows.length === 1 ? 'Reel ist' : 'Reels sind'} noch nicht im Sheet. Kopieren, in der Reels-Datenbank unter die letzte Zeile einfügen (Strg+V), fertig – beim nächsten Laden verschwinden sie hier automatisch.` : 'Alle Reels sind im Sheet. 👍'}</p>
+        ${rows.length ? '<button class="btn green block" id="set-copy-rows">📋 Für Sheet kopieren (9 Spalten, nur Daten)</button>' : ''}
+        ${changes.length ? `
+          <div class="section-title" style="margin-top:14px">Änderungen fürs Sheet (${changes.length})</div>
+          <p class="hint">Reels aus dem Sheet, die du in der App verschoben hast. Trag die neue Kategorie im Sheet nach – danach verschwindet der Eintrag.</p>
+          <pre style="white-space:pre-wrap; font-size:12px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px; max-height:160px; overflow:auto">${esc(changes.join('\n'))}</pre>
+          <button class="btn block" id="set-copy-changes">📋 Liste kopieren</button>` : ''}
+      </div>
+
+      ${IS_PREVIEW ? '' : `<div class="card">
+        <h2>💾 Datensicherung</h2>
+        <p>Sichert alles, was nur in der App liegt: neue Reels, eigene Collections und Verschiebungen.</p>
+        <div class="toolbar" style="margin:0">
+          <button class="btn" id="set-backup" style="flex:1">⬇️ Sicherung speichern</button>
+          <label class="btn" style="flex:1">⬆️ Sicherung laden<input type="file" id="set-restore" accept="application/json,.json" hidden></label>
+        </div>
+      </div>`}
+
+      <div class="card">
+        <h2>📱 App</h2>
+        ${IS_PREVIEW ? '<p class="hint">Vorschau-Version. Zum Installieren am Handy die App wie in der Anleitung beschrieben online stellen.</p>' : standalone ? '<p>Läuft als installierte App. ✔︎</p>' : installPrompt
+          ? '<p>Installiere Reel Vault auf dem Startbildschirm – dann erscheint die App auch im Instagram-„Teilen“-Menü.</p><button class="btn primary block" id="set-install">📲 App installieren</button>'
+          : '<p class="hint">Zum Installieren in Chrome (Android) das Menü ⋮ öffnen → <b>App installieren</b> bzw. <b>Zum Startbildschirm hinzufügen</b>.</p>'}
+        <p class="hint" style="margin-top:10px">Version ${APP_VERSION}</p>
+        <button class="btn danger block" id="set-reset" style="margin-top:6px">Alle App-Daten löschen</button>
+      </div>`;
+
+    const saveBtn = $('#set-save');
+    if (saveBtn) saveBtn.onclick = () => {
+      db.settings.dbUrl = $('#set-db').value.trim();
+      db.settings.catUrl = $('#set-cat').value.trim();
+      saveDb();
+      if (db.settings.dbUrl) syncSheet(false); else render();
+    };
+    const applyText = text => {
+      try {
+        const res = importSheetText(text);
+        const parts = [];
+        if (res.reels) parts.push(`${res.reels} Reels`);
+        if (res.cats) parts.push(`${res.cats} Collections`);
+        toast(`✅ Übernommen: ${parts.join(' & ')}${res.moved ? ` · ${res.moved} neue sind jetzt im Sheet` : ''}`);
+        render();
+      } catch (err) {
+        toast('❌ ' + (err.message || 'Konnte die Zeilen nicht lesen'));
+      }
+    };
+    $('#set-paste-go').onclick = () => applyText($('#set-paste').value);
+    $('#set-file').onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => applyText(reader.result);
+      reader.readAsText(file);
+    };
+    const cr = $('#set-copy-rows'); if (cr) cr.onclick = () => copyText(rows.join('\n'), `📋 ${rows.length} Zeilen kopiert – im Sheet einfügen`);
+    const cc = $('#set-copy-changes'); if (cc) cc.onclick = () => copyText(changes.join('\n'), '📋 Liste kopiert');
+    const backupBtn = $('#set-backup');
+    if (backupBtn) backupBtn.onclick = () => {
+      const data = JSON.stringify({ app: 'reel-vault', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: db.settings, local: db.local }, null, 2);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+      a.download = `reel-vault-sicherung-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    };
+    const restoreInput = $('#set-restore');
+    if (restoreInput) restoreInput.onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(reader.result);
+          if (data.app !== 'reel-vault' || !data.local) throw new Error();
+          db.local = { ...defaultDb().local, ...data.local };
+          if (data.settings) db.settings = { ...db.settings, ...data.settings };
+          saveDb();
+          toast('✅ Sicherung geladen');
+          syncSheet(true);
+          render();
+        } catch (_) {
+          toast('❌ Das ist keine Reel-Vault-Sicherung');
+        }
+      };
+      reader.readAsText(file);
+    };
+    const inst = $('#set-install');
+    if (inst) inst.onclick = async () => { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; render(); };
+    $('#set-reset').onclick = () => askConfirm('Wirklich alle App-Daten löschen? Das Google Sheet bleibt unverändert.', 'Alles löschen', () => {
+      try { localStorage.removeItem(STORE_KEY); } catch (_) {}
+      db = defaultDb();
+      toast('Alle App-Daten gelöscht');
+      go('#/');
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Start
+  // ---------------------------------------------------------------------------
+  $('#fab').onclick = () => openAddSheet('', '');
+
+  // Geteilter Inhalt aus Instagram (…/?text=https://www.instagram.com/reel/…)
+  function handleIncomingShare() {
+    const p = new URLSearchParams(location.search);
+    if (!p.has('text') && !p.has('url') && !p.has('title')) return;
+    const combined = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ');
+    if (!IS_PREVIEW) history.replaceState(null, '', location.pathname + (location.hash || '#/'));
+    const ig = parseIgUrl(combined);
+    if (!ig) { toast('Im geteilten Inhalt war kein Instagram-Link'); return; }
+    const m = combined.match(/@([A-Za-z0-9_.]{2,30})/);
+    openAddSheet(ig.url, m ? m[1] : '');
+  }
+
+  if (!IS_PREVIEW && !location.hash) history.replaceState(null, '', location.pathname + location.search + '#/');
+  render();
+  handleIncomingShare();
+  if (!IS_PREVIEW && db.settings.dbUrl && navigator.onLine) syncSheet(true);
+
+  if (!IS_PREVIEW && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+  </script>
+</body>
+</html>
