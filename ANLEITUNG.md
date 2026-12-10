@@ -87,6 +87,7 @@ Hast du ein Reel aus dem Sheet in der App in eine andere Collection verschoben, 
 
 ## Gut zu wissen
 
+- **For You:** Über den großen Button auf der Startseite scrollst du im Vollbild durch deine Reels, wie bei Instagram, nur mit deinen gespeicherten. Oben wählst du, was du gerade brauchst: eine oder mehrere Collections, z. B. nur Motivation. Die Auswahl merkt sich die App, 🔀 mischt neu. Ein Tipp aufs Video startet es. Weiter geht es per Wischen, mit ▼ oder am PC mit dem Mausrad bzw. den Pfeiltasten.
 - **Collections:** Neue Collections legst du über **＋ Neue Collection** an, bearbeiten kannst du sie mit ✏️ in der Collection. Damit sie auch im Sheet auswählbar ist, trag sie zusätzlich in die Kategorienreferenz ein.
 - **Inbox:** Hier landet alles, was im Sheet auf „Offen“ steht, sowie neue Reels ohne Collection.
 - **Trash:** Reels mit „Trash“ blendet die App aus.

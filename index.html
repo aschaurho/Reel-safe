@@ -188,6 +188,42 @@
     .viewer .bottombar .btn { height: 48px; padding: 0 8px; font-size: 13px; }
     .nav-btn { font-size: 22px !important; }
 
+    /* For You (Doomscroll-Feed) */
+    .fy-banner {
+      display: flex; align-items: center; gap: 12px; width: 100%; text-align: left;
+      padding: 14px; margin-bottom: 12px; border-radius: var(--radius); color: #fff;
+      background: linear-gradient(120deg, #4f46e5, #0f766e);
+      box-shadow: 0 10px 28px -14px rgba(79, 70, 229, 0.9);
+    }
+    .fy-banner:active { transform: scale(0.99); }
+    .fy-banner-icon { width: 44px; height: 44px; border-radius: 14px; background: rgba(255,255,255,0.18); display: flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0; }
+    .fy-banner .name { font-weight: 700; font-size: 16px; }
+    .fy-banner .count { font-size: 13px; opacity: 0.85; }
+    .fy-banner .chev { margin-left: auto; font-size: 24px; opacity: 0.8; }
+    .viewer.fy { padding-bottom: var(--safe-bottom); }
+    .fy-chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; scrollbar-width: none; }
+    .fy-chips::-webkit-scrollbar { display: none; }
+    .fy-chip { flex-shrink: 0; height: 34px; font-size: 13px; white-space: nowrap; }
+    .fy-count { opacity: 0.6; font-size: 11px; }
+    .fy-feed { flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
+    .fy-feed::-webkit-scrollbar { display: none; }
+    .fy-item { height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
+    .fy-media { flex: 1; min-height: 0; background: #000; display: flex; justify-content: center; }
+    .fy-frame { width: var(--fy-w, 100%); max-width: 100%; height: 100%; position: relative; background: #fff; }
+    .fy-frame::before { content: 'Reel wird geladen …'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 14px; }
+    .fy-frame iframe { position: relative; width: 100%; height: 100%; border: 0; display: block; }
+    .fy-frame.pv { background: var(--surface); display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+    .fy-frame.pv::before { content: none; }
+    .fy-info { height: 76px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--bg); }
+    .fy-text { flex: 1; min-width: 0; font-size: 13px; }
+    .fy-line1 { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fy-line1 span { font-weight: 400; color: var(--muted); }
+    .fy-note { color: #c3cad9; font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .fy-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .fy-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; text-decoration: none; color: var(--text); }
+    .fy-btn:active { background: var(--accent-soft); }
+    .fy-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 24px; gap: 8px; }
+
     /* Bottom Sheet */
     .backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.6); opacity: 0; pointer-events: none; transition: opacity 0.18s; }
     .backdrop.open { opacity: 1; pointer-events: auto; }
@@ -241,7 +277,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '1.1';
+  const APP_VERSION = '1.2';
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
   const STORE_KEY = 'reel_vault_v1';
@@ -688,7 +724,9 @@
   function render() {
     const r = route();
     $('#fab').style.display = (r.name === 'home' || r.name === 'c') ? '' : 'none';
-    if (r.name !== 'v') $('#viewer-root').innerHTML = '';
+    if (r.name !== 'fy') stopFeedObserver();
+    if (r.name !== 'v' && r.name !== 'fy') $('#viewer-root').innerHTML = '';
+    if (r.name === 'fy') return renderFeed();
     if (r.name === 'c') return renderCollection(r.arg);
     if (r.name === 'v') return renderViewer();
     if (r.name === 'settings') return renderSettings();
@@ -746,6 +784,13 @@
           </div>`;
       }
       const inbox = reelsIn(INBOX, reels, cols);
+      if (visible.length) {
+        html += `<button class="fy-banner" id="btn-fy">
+            <div class="fy-banner-icon">▶</div>
+            <div><div class="name">For You</div><div class="count">Durch deine gespeicherten Reels scrollen</div></div>
+            <span class="chev">›</span>
+          </button>`;
+      }
       html += `<div class="grid">`;
       if (inbox.length) {
         html += `<button class="tile inbox" data-col="${INBOX}"><div class="emoji">📥</div><div><div class="name">Inbox</div><div class="count">${inbox.length} unsortiert</div></div></button>`;
@@ -759,6 +804,7 @@
       $('#view').innerHTML = html;
       document.querySelectorAll('[data-col]').forEach(el => el.onclick = () => go('#/c/' + encodeURIComponent(el.dataset.col)));
       $('#btn-new-col').onclick = () => openNewCollectionSheet(key => { if (key) go('#/c/' + encodeURIComponent(key)); });
+      const bfy = $('#btn-fy'); if (bfy) bfy.onclick = openFeed;
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
     }
 
@@ -942,6 +988,208 @@
     if (route().name !== 'v' || $('#sheet').classList.contains('open')) return;
     if (e.key === 'ArrowRight') stepViewer(1);
     if (e.key === 'ArrowLeft') stepViewer(-1);
+  });
+
+  // ---------------------------------------------------------------------------
+  // For You: Doomscroll-Feed durch die eigenen gespeicherten Reels
+  // ---------------------------------------------------------------------------
+  let feed = null;          // {keys, idx}
+  let feedObserver = null;
+  const FEED_INFO_H = 76;
+
+  function shuffled(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+  // Gewählte Collections (leer = alles außer Trash)
+  function feedSelection(cols) {
+    const valid = new Set([INBOX, ...cols.map(c => c.key)]);
+    return (db.local.fyCols || []).filter(k => valid.has(k));
+  }
+  function buildFeedKeys() {
+    const reels = getReels();
+    const cols = getCollections(reels);
+    const sel = feedSelection(cols);
+    const list = sel.length
+      ? sel.flatMap(k => reelsIn(k, reels, cols))
+      : reels.filter(r => r.collection !== TRASH);
+    return shuffled([...new Set(list.map(r => r.key))]);
+  }
+  function openFeed() {
+    feed = { keys: buildFeedKeys(), idx: 0 };
+    go('#/fy');
+  }
+  function stopFeedObserver() {
+    if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
+  }
+
+  function feedInfoHtml(r, cols) {
+    const lbl = collectionLabel(r.collection, cols);
+    return `
+      <div class="fy-text">
+        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'} <span>· ${esc(lbl.emoji)} ${esc(lbl.name)}${r.nr ? ' · #' + r.nr : ''}</span></div>
+        ${r.note ? `<div class="fy-note">${esc(r.note)}</div>` : ''}
+      </div>
+      <div class="fy-actions">
+        <button class="fy-btn" data-act="prev" aria-label="Vorheriges Reel">▲</button>
+        <button class="fy-btn" data-act="next" aria-label="Nächstes Reel">▼</button>
+        <a class="fy-btn" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="In Instagram öffnen">↗</a>
+        <button class="fy-btn" data-act="move" aria-label="In andere Collection verschieben">📁</button>
+      </div>`;
+  }
+  function feedFrameHtml(r) {
+    if (IS_PREVIEW) {
+      const lbl = collectionLabel(r.collection);
+      return `<div class="pv">
+          <div class="pv-emoji">${esc(lbl.emoji)}</div>
+          <div class="pv-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}</div>
+          ${r.note ? `<div class="pv-note">${esc(r.note)}</div>` : ''}
+          <a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener">▶ In Instagram ansehen</a>
+          <p class="hint">Vorschau: In der installierten App läuft das Reel direkt hier.</p>
+        </div>`;
+    }
+    return `<iframe src="${esc(r.url + 'embed/')}" scrolling="no" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Instagram-Reel"></iframe>`;
+  }
+
+  function renderFeed() {
+    if (!feed) feed = { keys: buildFeedKeys(), idx: 0 };
+    stopFeedObserver();
+    const reels = getReels();
+    const cols = getCollections(reels);
+    const byKey = new Map(reels.map(r => [r.key, r]));
+    feed.keys = feed.keys.filter(k => byKey.has(k));
+    feed.idx = Math.min(feed.idx, Math.max(0, feed.keys.length - 1));
+    const sel = feedSelection(cols);
+    const inboxCount = reelsIn(INBOX, reels, cols).length;
+
+    const chip = (key, label, count) => {
+      const active = key === '*' ? sel.length === 0 : sel.includes(key);
+      return `<button class="chip fy-chip ${active ? 'active' : ''}" data-fy="${esc(key)}">${label}${count != null ? ` <span class="fy-count">${count}</span>` : ''}</button>`;
+    };
+    const chips = chip('*', '✨ Alles', null)
+      + cols.filter(c => c.count).map(c => chip(c.key, `${esc(c.emoji)} ${esc(c.name)}`, c.count)).join('')
+      + (inboxCount ? chip(INBOX, '📥 Inbox', inboxCount) : '');
+
+    const items = feed.keys.map((k, i) => {
+      const r = byKey.get(k);
+      return `<section class="fy-item" data-i="${i}">
+          <div class="fy-media"><div class="fy-frame${IS_PREVIEW ? ' pv' : ''}" data-key="${esc(k)}"></div></div>
+          <div class="fy-info">${feedInfoHtml(r, cols)}</div>
+        </section>`;
+    }).join('');
+
+    $('#viewer-root').innerHTML = `
+      <div class="viewer fy" id="fy">
+        <div class="topbar">
+          <button class="icon-btn" id="fy-back" aria-label="Zurück">←</button>
+          <div class="title"><div class="main">For You</div><div class="sub" id="fy-sub"></div></div>
+          <button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>
+        </div>
+        <div class="fy-chips" id="fy-chips">${chips}</div>
+        <div class="fy-feed" id="fy-feed">${items || `<div class="fy-empty"><div style="font-size:40px">🫙</div>In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.</div>`}</div>
+      </div>`;
+
+    $('#fy-back').onclick = goBack;
+    $('#fy-shuffle').onclick = () => { feed = { keys: buildFeedKeys(), idx: 0 }; renderFeed(); toast('🔀 Neu gemischt'); };
+    document.querySelectorAll('#fy-chips [data-fy]').forEach(el => el.onclick = () => {
+      const key = el.dataset.fy;
+      let next = feedSelection(cols);
+      if (key === '*') next = [];
+      else next = next.includes(key) ? next.filter(k => k !== key) : [...next, key];
+      db.local.fyCols = next;
+      saveDb();
+      feed = { keys: buildFeedKeys(), idx: 0 };
+      renderFeed();
+    });
+    $('#fy-feed').onclick = e => {
+      const btn = e.target.closest('[data-act]');
+      if (!btn) return;
+      const i = Number(btn.closest('.fy-item').dataset.i);
+      if (btn.dataset.act === 'next') scrollFeedTo(i + 1);
+      if (btn.dataset.act === 'prev') scrollFeedTo(i - 1);
+      if (btn.dataset.act === 'move') {
+        const key = feed.keys[i];
+        openMoveSheet(key, () => {
+          const r = findReel(key);
+          const info = document.querySelector(`.fy-item[data-i="${i}"] .fy-info`);
+          if (r && info) info.innerHTML = feedInfoHtml(r, getCollections());
+        });
+      }
+    };
+
+    sizeFeed();
+    if (!feed.keys.length) { updateFeedSub(); return; }
+    // Auf die aktuelle Position springen (ohne Animation)
+    const target = document.querySelector(`.fy-item[data-i="${feed.idx}"]`);
+    if (target) $('#fy-feed').scrollTop = target.offsetTop;
+    loadFeedAround(feed.idx);
+    updateFeedSub();
+
+    feedObserver = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting && en.intersectionRatio >= 0.6) {
+          const i = Number(en.target.dataset.i);
+          if (i !== feed.idx) { feed.idx = i; loadFeedAround(i); updateFeedSub(); }
+        }
+      });
+    }, { root: $('#fy-feed'), threshold: [0.6] });
+    document.querySelectorAll('#fy-feed .fy-item').forEach(el => feedObserver.observe(el));
+
+    if (!db.local.fyHint) {
+      db.local.fyHint = true;
+      saveDb();
+      toast(IS_PREVIEW ? 'Nach oben wischen für das nächste Reel' : 'Tipp aufs Video startet es · nach oben wischen für das nächste');
+    }
+  }
+
+  // Breite so wählen, dass ein Hochformat-Reel samt Kopfzeile ins Bild passt
+  function sizeFeed() {
+    const el = $('#fy-feed');
+    if (!el) return;
+    const frameH = el.clientHeight - FEED_INFO_H;
+    const w = Math.min(el.clientWidth, Math.max(300, Math.floor((frameH - 56) / 1.78)));
+    el.style.setProperty('--fy-w', w + 'px');
+  }
+  window.addEventListener('resize', () => { if (route().name === 'fy') sizeFeed(); });
+
+  // Nur das aktuelle Reel und seine Nachbarn laden – der Rest bleibt leer (spart Akku & Speicher)
+  function loadFeedAround(i) {
+    const byKey = new Map(getReels().map(r => [r.key, r]));
+    document.querySelectorAll('#fy-feed .fy-frame').forEach(el => {
+      const j = Number(el.closest('.fy-item').dataset.i);
+      const want = Math.abs(j - i) <= 1;
+      if (want && el.dataset.loaded !== '1') {
+        const r = byKey.get(el.dataset.key);
+        if (r) { el.innerHTML = feedFrameHtml(r); el.dataset.loaded = '1'; }
+      } else if (!want && el.dataset.loaded === '1') {
+        el.innerHTML = '';
+        el.dataset.loaded = '';
+      }
+    });
+  }
+  function scrollFeedTo(i) {
+    if (!feed || i < 0 || i >= feed.keys.length) return;
+    const el = document.querySelector(`.fy-item[data-i="${i}"]`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  function updateFeedSub() {
+    const sub = $('#fy-sub');
+    if (!sub || !feed) return;
+    const cols = getCollections();
+    const sel = feedSelection(cols);
+    const what = sel.length
+      ? sel.map(k => { const l = collectionLabel(k, cols); return l.name; }).join(', ')
+      : 'Alles';
+    sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
+  }
+  window.addEventListener('keydown', e => {
+    if (route().name !== 'fy' || $('#sheet').classList.contains('open') || !feed) return;
+    if (['ArrowDown', 'PageDown', 'j'].includes(e.key)) { e.preventDefault(); scrollFeedTo(feed.idx + 1); }
+    if (['ArrowUp', 'PageUp', 'k'].includes(e.key)) { e.preventDefault(); scrollFeedTo(feed.idx - 1); }
   });
 
   // ---------------------------------------------------------------------------
