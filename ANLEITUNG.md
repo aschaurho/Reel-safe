@@ -57,6 +57,8 @@ Die Menünamen können je nach App-Version leicht abweichen.
 - **runter wischen:** zurück
 - **Am PC:** Zahlentasten **1–9, 0** ordnen direkt in die Collection an dieser Stelle ein.
 
+**Schon teilweise sortiert? Sortierstand aus dem Sheet übernehmen:** Im Google Sheet **Datei → Herunterladen → Microsoft Excel (.xlsx)** wählen. In Reel Vault unter ⚙️ → **Sortierstand aus Sheet übernehmen** die Datei laden (direkt nach dem Export-Import gibt es dafür auch einen Knopf). Bereits sortierte Beiträge landen sofort in ihren Collections, „Trash“ im Trash, „Offen“ in Unsortiert. Kategorien, die es noch nicht gibt, legt die App an. Was du in der App schon sortiert hast, wird nicht überschrieben. Die Reihenfolge ist egal: erst Export, dann Sheet, oder umgekehrt. Eine .csv-Datei oder direkt eingefügte Zeilen gehen auch.
+
 **Später einen neueren Export laden?** Einfach wieder die Datei wählen. Nur neue Beiträge kommen in Unsortiert, alles bereits Sortierte bleibt, wie es ist.
 
 ---
@@ -100,11 +102,11 @@ Ohne Teilen geht es auch: in der App auf **＋** tippen und den Link einfügen.
 
 ## Optional: Reels ins Sheet übertragen
 
-Neu geteilte Reels liegen zuerst nur in der App (Kennzeichen **NEU**). So kommen sie ins Sheet:
+Was du in der App sortierst, kannst du ins Sheet übertragen:
 
 1. **⚙️ → „Neue Reels fürs Sheet“ → 📋 Für Sheet kopieren** tippen.
 2. In der Reels-Datenbank unter die letzte Zeile in Spalte A einfügen (Strg+V). Die 9 Spalten passen genau, die Kontrollkästchen bleiben erhalten.
-3. Beim nächsten Laden erkennt die App die Reels im Sheet, und das NEU-Kennzeichen verschwindet.
+3. Danach **✔︎ Im Sheet eingetragen – als erledigt markieren** tippen, dann verschwinden die Zeilen aus der Liste.
 
 Hast du ein Reel aus dem Sheet in der App in eine andere Collection verschoben, findest du es unter **„Änderungen fürs Sheet“**. Trag die neue Kategorie im Sheet nach, dann verschwindet der Eintrag.
 

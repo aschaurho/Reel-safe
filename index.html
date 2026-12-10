@@ -307,7 +307,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '1.4';
+  const APP_VERSION = '1.5';
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
   const STORE_KEY = 'reel_vault_v1';
@@ -347,6 +347,10 @@
     }
   }
   let db = loadDb();
+  // Frühere Version: eingefügte Sheet-Daten einmalig in den App-Bestand übernehmen
+  if (!db.settings.dbUrl && db.sheet.reels && db.sheet.reels.length) {
+    setTimeout(() => { try { mergeSheetProgress(db.sheet.reels, null); db.sheet.reels = []; saveDb(); render(); } catch (_) {} }, 0);
+  }
   let storageWarned = false;
   function saveDb() {
     try {
@@ -465,7 +469,7 @@
     }
     if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error(`Kein Zugriff auf das Sheet (Fehler ${res.status}). ` + SHEET_HELP);
     if (!res.ok) throw new Error(`Sheet antwortet mit Fehler ${res.status}`);
-    const text = (await res.text()).replace(/^﻿/, '');
+    const text = (await res.text()).replace(/^\uFEFF/, '');
     if (/^\s*</.test(text)) throw new Error('Kein CSV erhalten. ' + SHEET_HELP);
     return text;
   }
@@ -501,6 +505,20 @@
     if (k.includes('beitrag') || k === 'nr') return 'nr';
     return null;
   }
+  // Excel speichert Datumswerte als Zahl (Tage seit 30.12.1899) → "TT.MM.JJJJ hh:mm"
+  function excelSerialToText(v, withTime) {
+    const n = Number(String(v).replace(',', '.'));
+    if (!isFinite(n) || n < 20000 || n > 80000) return v;
+    const d = new Date(Math.round((n - 25569) * 86400000));
+    const date = `${pad(d.getUTCDate())}.${pad(d.getUTCMonth() + 1)}.${d.getUTCFullYear()}`;
+    return withTime ? `${date} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : date;
+  }
+  function parseDeDateTime(t) {
+    const m = String(t || '').match(/(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);
+    if (!m) return 0;
+    return new Date(+m[3], +m[2] - 1, +m[1], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+  }
+
   // Reels-Datenbank: Beitrag-Nr | Datum hinzugefügt | Original-Datum | Reel-URL | Ersteller | Kategorie | Notiz | Status | Im Kanal umgesetzt
   // Mit Kopfzeile: Spalten nach Namen. Ohne Kopfzeile: Spalten relativ zur Reel-URL (wie im Sheet angeordnet).
   const DB_OFFSETS = { nr: -3, added: -2, orig: -1, creator: 1, category: 2, note: 3, status: 4, implemented: 5 };
@@ -530,8 +548,8 @@
         key: ig.key,
         url: ig.url,
         nr: isNaN(nr) ? 0 : nr,
-        added: r.added || '',
-        orig: r.orig || '',
+        added: excelSerialToText(r.added || '', false),
+        orig: excelSerialToText(r.orig || '', true),
         creator: String(r.creator || '').replace(/^@/, '').replace(/^instagram_user$/, ''),
         category: r.category || '',
         note: r.note === '–' ? '' : (r.note || ''),
@@ -598,8 +616,11 @@
     return count(';') > count(',') ? ';' : ',';
   }
   function importSheetText(text) {
-    text = String(text || '').replace(/^﻿/, '');
-    const rows = parseCSV(text, detectDelimiter(text));
+    text = String(text || '').replace(/^\uFEFF/, '');
+    return importSheetRows(parseCSV(text, detectDelimiter(text)));
+  }
+  // Zeilen (aus Einfügen, CSV oder Excel) → Sortierstand in den App-Bestand übernehmen
+  function importSheetRows(rows) {
     const dbRows = [], catRows = [];
     rows.forEach(r => {
       const keys = r.map(looseKey);
@@ -608,15 +629,170 @@
     });
     const reels = dbRows.length ? rowsToReels(dbRows) : [];
     const cats = catRows.length ? rowsToCats(catRows) : [];
-    if (!reels.length && !cats.length) throw new Error('Keine passenden Zeilen erkannt – bitte Zeilen direkt aus dem Sheet kopieren.');
-    if (reels.length) db.sheet.reels = reels;
-    if (cats.length) db.sheet.categories = cats;
+    if (!reels.length && !cats.length) throw new Error('Keine passenden Zeilen erkannt – bitte die Reels-Datenbank bzw. Kategorienreferenz aus dem Sheet verwenden.');
+    return mergeSheetProgress(reels, cats);
+  }
+
+  // Sortierstand aus dem Sheet in die App übernehmen:
+  // Kategorie → Collection, Trash → Trash, Offen/leer → Unsortiert.
+  // Was in der App schon sortiert ist, hat Vorrang (wird nicht überschrieben).
+  function mergeSheetProgress(reels, cats) {
+    if (cats && cats.length) db.sheet.categories = cats;
+    const byKey = new Map(db.local.reels.map(r => [r.key, r]));
+    const colKeys = new Set(getCollections().map(c => c.key));
+    const res = { rows: reels.length, cats: cats ? cats.length : 0, assigned: 0, trash: 0, open: 0, added: 0, kept: 0, newCols: 0,
+                  hadExport: db.local.reels.some(r => r.origin === 'export') };
+    reels.forEach(s => {
+      const col = collectionKeyFromSheet(s.category);
+      if (col !== INBOX && col !== TRASH && !colKeys.has(col)) {
+        db.local.collections.push({ name: s.category, emoji: '📁', createdAt: Date.now() });
+        colKeys.add(col);
+        res.newCols++;
+      }
+      const savedAt = parseDeDateTime(s.orig);
+      let r = byKey.get(s.key);
+      if (!r) {
+        r = { key: s.key, url: s.url, origin: 'sheet', addedAt: Date.now(), collection: INBOX,
+              creator: s.creator || '', note: s.note || '', nr: s.nr || 0, savedAt, savedText: savedAt ? '' : (s.orig || '') };
+        db.local.reels.push(r);
+        byKey.set(s.key, r);
+        res.added++;
+      } else {
+        if (!r.creator && s.creator) r.creator = s.creator;
+        if (!r.note && s.note) r.note = s.note;
+        if (s.nr) r.nr = s.nr;
+        if (!r.savedAt && savedAt) r.savedAt = savedAt;
+      }
+      r.inSheet = true;
+      r.sheetCat = s.category || 'Offen';
+      r.implemented = !!s.implemented;
+      if (r.collection !== INBOX && r.collection !== col) { res.kept++; return; }  // App-Stand bleibt
+      r.collection = col;
+      r.sortedAt = col === INBOX ? 0 : (parseDeDateTime(s.added) || Date.now());
+      if (col === INBOX) res.open++; else if (col === TRASH) res.trash++; else res.assigned++;
+    });
     db.sheet.fetchedAt = Date.now();
     db.sheet.error = '';
-    db.sheet.pasted = true;
-    const moved = reels.length ? afterSheetUpdate(reels) : 0;
     saveDb();
-    return { reels: reels.length, cats: cats.length, moved };
+    return res;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Excel-Datei (.xlsx, z. B. aus Google Sheets → Datei → Herunterladen) lesen – ohne Zusatzbibliothek
+  // ---------------------------------------------------------------------------
+  async function unzipEntries(buf, want) {
+    const dv = new DataView(buf);
+    let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) {
+      if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    }
+    if (eocd < 0) throw new Error('Das ist keine gültige Excel-Datei (.xlsx).');
+    const count = dv.getUint16(eocd + 10, true);
+    let p = dv.getUint32(eocd + 16, true);
+    const dec = new TextDecoder();
+    const out = {};
+    for (let k = 0; k < count; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true);
+      const csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const lho = dv.getUint32(p + 42, true);
+      const name = dec.decode(new Uint8Array(buf, p + 46, nlen));
+      p += 46 + nlen + xlen + clen;
+      if (!want(name)) continue;
+      const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+      const data = new Uint8Array(buf, start, csize);
+      let bytes;
+      if (method === 0) bytes = data;
+      else if (method === 8) {
+        if (typeof DecompressionStream === 'undefined') throw new Error('Dieser Browser kann keine .xlsx lesen – bitte als .csv herunterladen.');
+        const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+      } else continue;
+      out[name] = dec.decode(bytes);
+    }
+    return out;
+  }
+  async function readXlsxRows(buf) {
+    const files = await unzipEntries(buf, n => n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    const parse = xml => new DOMParser().parseFromString(xml, 'application/xml');
+    const shared = [];
+    if (files['xl/sharedStrings.xml']) {
+      Array.from(parse(files['xl/sharedStrings.xml']).getElementsByTagName('si')).forEach(si => {
+        shared.push(Array.from(si.getElementsByTagName('t')).map(t => t.textContent).join(''));
+      });
+    }
+    const colIndex = ref => {
+      const letters = (String(ref).match(/^[A-Z]+/) || [''])[0];
+      let n = 0;
+      for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+      return n - 1;
+    };
+    const rows = [];
+    Object.keys(files).filter(n => n.startsWith('xl/worksheets/'))
+      .sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)))
+      .forEach(name => {
+        Array.from(parse(files[name]).getElementsByTagName('row')).forEach(row => {
+          const cells = [];
+          Array.from(row.getElementsByTagName('c')).forEach((c, i) => {
+            const t = c.getAttribute('t');
+            const vEl = c.getElementsByTagName('v')[0];
+            let v = vEl ? vEl.textContent : '';
+            if (t === 's') v = shared[Number(v)] || '';
+            else if (t === 'inlineStr') v = Array.from(c.getElementsByTagName('t')).map(x => x.textContent).join('');
+            else if (t === 'b') v = v === '1' ? 'TRUE' : 'FALSE';
+            const ref = c.getAttribute('r');
+            cells[ref ? colIndex(ref) : i] = v;
+          });
+          rows.push(Array.from(cells, x => x == null ? '' : String(x)));
+        });
+        rows.push([]);
+      });
+    return rows;
+  }
+  // Datei aus dem Sheet (xlsx / csv / tsv) übernehmen
+  async function importSheetFile(file) {
+    if (/\.xlsx$/i.test(file.name)) return importSheetRows(await readXlsxRows(await file.arrayBuffer()));
+    if (/\.xls$/i.test(file.name)) throw new Error('Altes .xls-Format – bitte als .xlsx oder .csv herunterladen.');
+    return importSheetText(await file.text());
+  }
+  function sheetResultText(res) {
+    const parts = [];
+    if (res.assigned) parts.push(`<b>${res.assigned}</b> in Collections einsortiert`);
+    if (res.trash) parts.push(`${res.trash} im Trash`);
+    if (res.open) parts.push(`${res.open} offen → Unsortiert`);
+    if (res.added && res.hadExport) parts.push(`${res.added} davon nicht im Instagram-Export, trotzdem übernommen`);
+    if (res.kept) parts.push(`${res.kept} schon in der App anders sortiert – App-Stand behalten`);
+    if (res.newCols) parts.push(`${res.newCols} neue Collections angelegt`);
+    if (res.cats) parts.push(`${res.cats} Collections aus der Kategorienreferenz`);
+    return parts.join(' · ');
+  }
+  function showSheetResult(res) {
+    $('#toast').classList.remove('show');
+    const unsorted = reelsIn(INBOX).length;
+    openSheet(`
+      <h3>✅ Sortierstand übernommen <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <p style="color:#c3cad9; margin:0 0 12px">${res.rows ? res.rows + ' Zeilen aus dem Sheet: ' : ''}${sheetResultText(res) || 'Keine Änderungen.'}</p>
+      ${res.rows && !res.hadExport ? `<div class="notice info">Tipp: Lade jetzt noch deinen Instagram-Export (<code>saved_posts.html</code>) – dann landen auch alle Beiträge, die noch nicht im Sheet stehen, in Unsortiert.</div>
+        <label class="btn green block" style="margin-bottom:8px">📥 Instagram-Export laden<input type="file" class="js-export-file" accept=".html,.htm,.json,text/html,application/json" hidden></label>` : ''}
+      ${unsorted ? `<button class="btn primary block" id="sr-sort">🗂️ Weitersortieren (${unsorted} unsortiert)</button>` : ''}
+      <button class="btn block" id="sr-close" style="margin-top:8px">Zur Übersicht</button>`);
+    bindExportInputs();
+    const so = $('#sr-sort'); if (so) so.onclick = () => { closeSheet(); openSort(); };
+    $('#sr-close').onclick = () => { closeSheet(); go('#/'); render(); };
+    render();
+  }
+  function bindSheetInputs() {
+    document.querySelectorAll('.js-sheet-file').forEach(input => {
+      input.onchange = async e => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        toast('⏳ Lese Sheet …');
+        try { showSheetResult(await importSheetFile(file)); }
+        catch (err) { toast('❌ ' + (err.message || 'Datei konnte nicht gelesen werden')); }
+      };
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -1015,7 +1191,7 @@
         added: r.sortedAt ? fmtDate(r.sortedAt) : (r.origin === 'export' ? '' : fmtDate(r.addedAt)),
         orig: r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
         creator: r.creator || '', note: r.note || '', category: '',
-        source: 'local', origin: r.origin || 'share', collection: r.collection || INBOX,
+        source: 'local', origin: r.origin || 'share', collection: r.collection || INBOX, implemented: !!r.implemented,
         sort: savedTs || r.nr || 0
       });
     });
@@ -1177,7 +1353,7 @@
             <p>Lade deinen Instagram-Export (<code>saved_posts.html</code>). Alle gespeicherten Beiträge landen dann in <b>Unsortiert</b> – und du sortierst sie hier in deine Collections.</p>
             <label class="btn primary block">📥 Instagram-Export laden<input type="file" class="js-export-file" accept=".html,.htm,.json,text/html,application/json" hidden></label>
             <details style="margin-top:8px"><summary>Wie bekomme ich die Datei?</summary>${exportHowToHtml()}</details>
-            <button class="btn block" id="btn-connect" style="margin-top:10px">Oder: Google Sheet verbinden</button>
+            <label class="btn block" style="margin-top:10px">📊 Sortierstand aus Sheet laden<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
           </div>`;
       }
       const inbox = reelsIn(INBOX, reels, cols);
@@ -1211,6 +1387,7 @@
       const bfy = $('#btn-fy'); if (bfy) bfy.onclick = openFeed;
       const bsort = $('#btn-sort-inbox'); if (bsort) bsort.onclick = openSort;
       bindExportInputs();
+      bindSheetInputs();
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
     }
 
@@ -1439,8 +1616,10 @@
       <p style="color:#c3cad9; margin:0 0 12px">${res.total} Beiträge in der Datei · <b>${res.added} neu</b> in Unsortiert${res.updated ? ` · ${res.updated} waren schon da (Sortierung bleibt)` : ''}.</p>
       ${!hasCols ? `<div class="notice info">Du hast noch keine Collections. Sollen deine Kanäle aus dem Reel Sorter angelegt werden?<br><span class="hint">${CHANNEL_PRESET.map(c => c[0] + ' ' + c[1]).join(' · ')}</span></div>
         <button class="btn green block" id="imp-preset" style="margin-bottom:8px">Meine Kanäle anlegen</button>` : ''}
+      <label class="btn block" style="margin-bottom:8px">📊 Sortierstand aus Sheet dazuladen<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
       ${unsorted ? `<button class="btn primary block" id="imp-sort">🗂️ Jetzt sortieren (${unsorted})</button>` : ''}
       <button class="btn block" id="imp-later" style="margin-top:8px">Später</button>`);
+    bindSheetInputs();
     const pre = $('#imp-preset');
     if (pre) pre.onclick = () => {
       createPresetChannels();
@@ -2031,11 +2210,15 @@
   let installPrompt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (route().name === 'settings') render(); });
 
+  // In der App sortierte Reels, die noch nicht im Sheet stehen (Unsortiertes gehört noch nicht hinein)
+  function localRowsForSheet() {
+    return db.local.reels.filter(r => !r.inSheet && r.collection !== INBOX);
+  }
   function newRowsForSheet() {
     const cols = getCollections();
     const inSheet = new Set(db.sheet.reels.map(r => r.key));
     const maxNr = db.sheet.reels.reduce((m, r) => Math.max(m, r.nr || 0), 0);
-    return db.local.reels
+    return localRowsForSheet()
       .filter(r => !inSheet.has(r.key))
       .sort((a, b) => ((a.savedAt || a.addedAt) - (b.savedAt || b.addedAt)))
       .map((r, i) => {
@@ -2054,16 +2237,38 @@
         ].map(sanitizeCell).join('\t');
       });
   }
+  function sheetNameFor(key, cols) {
+    if (key === INBOX) return 'Offen';
+    if (key === TRASH) return 'Trash';
+    const col = cols.find(c => c.key === key);
+    return col ? col.sheetName : key;
+  }
+  // Reels aus dem Sheet, die in der App neu eingeordnet wurden
+  function localChangesForSheet() {
+    const cols = getCollections();
+    return db.local.reels.filter(r => r.inSheet && collectionKeyFromSheet(r.sheetCat) !== r.collection)
+      .sort((a, b) => (a.nr || 0) - (b.nr || 0))
+      .map(r => `${r.nr ? 'Beitrag ' + r.nr : r.url}: ${r.sheetCat || 'Offen'} → ${sheetNameFor(r.collection, cols)}`);
+  }
+  function markSheetSynced() {
+    const cols = getCollections();
+    db.local.reels.forEach(r => {
+      if (r.collection === INBOX && !r.inSheet) return;
+      r.inSheet = true;
+      r.sheetCat = sheetNameFor(r.collection, cols);
+    });
+    saveDb();
+  }
   function changesForSheet() {
     const cols = getCollections();
-    return db.sheet.reels
+    return localChangesForSheet().concat(db.sheet.reels
       .filter(r => db.local.overrides[r.key] && db.local.overrides[r.key] !== collectionKeyFromSheet(r.category))
       .map(r => {
         const to = db.local.overrides[r.key];
         const col = cols.find(c => c.key === to);
         const name = to === INBOX ? 'Offen' : to === TRASH ? 'Trash' : (col ? col.sheetName : to);
         return `${r.nr ? 'Beitrag ' + r.nr : r.url}: ${r.category || 'Offen'} → ${name}`;
-      });
+      }));
   }
 
   function renderSettings() {
@@ -2075,20 +2280,6 @@
     const rows = newRowsForSheet();
     const changes = changesForSheet();
     const standalone = window.matchMedia('(display-mode: standalone)').matches;
-
-    // Karte: Zeilen direkt aus dem Sheet einfügen (Vorschau: einziger Weg · App: Alternative zum Link)
-    const pasteCard = `
-      <div class="card">
-        <h2>📋 Sheet-Zeilen einfügen</h2>
-        <p>${IS_PREVIEW ? 'So holst du deine Daten in die Vorschau:' : 'Alternative ohne „Im Web veröffentlichen“:'} Im Google Sheet im Blatt <b>Reels-Datenbank</b> die Spalten A–I markieren (auf die Buchstaben oben klicken), kopieren (Strg+C) und hier einfügen. Danach dasselbe mit der <b>Kategorienreferenz</b> – sie bestimmt Emojis, Beschreibungen & Reihenfolge der Collections.</p>
-        <textarea class="input" id="set-paste" rows="5" placeholder="Hier einfügen (Strg+V) …"></textarea>
-        <div class="toolbar" style="margin:10px 0 0">
-          <button class="btn primary" id="set-paste-go" style="flex:1">Übernehmen</button>
-          <label class="btn" style="flex:1">📄 CSV-Datei wählen<input type="file" id="set-file" accept=".csv,.tsv,.txt,text/csv,text/plain" hidden></label>
-        </div>
-        <div class="status-line" style="margin:10px 2px 0">${syncStatusHtml()}</div>
-        ${!IS_PREVIEW && db.settings.dbUrl ? '<p class="hint" style="margin-top:4px">Hinweis: Ist oben ein Link hinterlegt, ersetzt das nächste automatische Laden die eingefügten Daten.</p>' : ''}
-      </div>`;
 
     const urlCard = IS_PREVIEW ? '' : `
       <div class="card">
@@ -2119,18 +2310,35 @@
         <label class="btn primary block">📥 Export-Datei wählen<input type="file" class="js-export-file" accept=".html,.htm,.json,text/html,application/json" hidden></label>
         <details style="margin-top:8px"><summary>Wie bekomme ich die Datei?</summary>${exportHowToHtml()}</details>
       </div>
-      <details class="card" style="padding-bottom:6px">
-        <summary style="font-size:15px; font-weight:600; color:var(--text)">📊 Optional: Google Sheet</summary>
-        <div style="margin-top:10px">${IS_PREVIEW ? pasteCard : urlCard + pasteCard}</div>
-      </details>
+      <div class="card">
+        <h2>📊 Sortierstand aus Sheet übernehmen</h2>
+        <p>Hast du schon eine (teilweise) sortierte Reels-Datenbank? Lade sie hier – bereits sortierte Beiträge landen sofort in ihren Collections, „Offen“ bleibt in Unsortiert. Was du in der App schon sortiert hast, wird nicht überschrieben.</p>
+        <label class="btn primary block">📊 Sheet-Datei wählen (.xlsx oder .csv)<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" hidden></label>
+        <details style="margin-top:8px"><summary>So lädst du das Sheet herunter</summary>
+          <ol>
+            <li>Google Sheet öffnen → <b>Datei → Herunterladen → Microsoft Excel (.xlsx)</b>.</li>
+            <li>Die heruntergeladene Datei hier wählen. Die App findet Reels-Datenbank <i>und</i> Kategorienreferenz automatisch.</li>
+          </ol>
+        </details>
+        <details style="margin-top:2px"><summary>Oder: Zeilen direkt einfügen</summary>
+          <p class="hint" style="margin:8px 0">Im Sheet die Spalten A–I der Reels-Datenbank markieren, kopieren (Strg+C) und hier einfügen – danach ggf. dasselbe mit der Kategorienreferenz.</p>
+          <textarea class="input" id="set-paste" rows="4" placeholder="Hier einfügen (Strg+V) …"></textarea>
+          <button class="btn block" id="set-paste-go" style="margin-top:8px">Übernehmen</button>
+        </details>
+      </div>
+      ${IS_PREVIEW ? '' : `<details class="card" style="padding-bottom:6px">
+        <summary style="font-size:15px; font-weight:600; color:var(--text)">🔗 Optional: Sheet live verbinden</summary>
+        <div style="margin-top:10px">${urlCard}</div>
+      </details>`}
 
       <div class="card">
-        <h2>➕ Neue Reels fürs Sheet</h2>
-        <p>${rows.length ? `${rows.length} neue ${rows.length === 1 ? 'Reel ist' : 'Reels sind'} noch nicht im Sheet. Kopieren, in der Reels-Datenbank unter die letzte Zeile einfügen (Strg+V), fertig – beim nächsten Laden verschwinden sie hier automatisch.` : 'Alle Reels sind im Sheet. 👍'}</p>
+        <h2>➕ Fürs Sheet</h2>
+        <p>${rows.length ? `${rows.length} in der App sortierte ${rows.length === 1 ? 'Reel steht' : 'Reels stehen'} noch nicht im Sheet. Kopieren und in der Reels-Datenbank unter die letzte Zeile einfügen (Strg+V).` : 'Alles Sortierte steht schon im Sheet. 👍'}</p>
         ${rows.length ? '<button class="btn green block" id="set-copy-rows">📋 Für Sheet kopieren (9 Spalten, nur Daten)</button>' : ''}
+        ${rows.length || changes.length ? '<button class="btn block" id="set-mark-synced" style="margin-top:8px">✔︎ Im Sheet eingetragen – als erledigt markieren</button>' : ''}
         ${changes.length ? `
           <div class="section-title" style="margin-top:14px">Änderungen fürs Sheet (${changes.length})</div>
-          <p class="hint">Reels aus dem Sheet, die du in der App verschoben hast. Trag die neue Kategorie im Sheet nach – danach verschwindet der Eintrag.</p>
+          <p class="hint">Reels aus dem Sheet, die du in der App neu eingeordnet hast. Trag die neue Kategorie im Sheet nach.</p>
           <pre style="white-space:pre-wrap; font-size:12px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px; max-height:160px; overflow:auto">${esc(changes.join('\n'))}</pre>
           <button class="btn block" id="set-copy-changes">📋 Liste kopieren</button>` : ''}
       </div>
@@ -2163,28 +2371,14 @@
       if (notPublished) toast('ℹ️ Das sieht nach dem normalen Sheet-Link aus – klappt nur, wenn das Sheet für „Jeder mit dem Link“ freigegeben ist');
       if (db.settings.dbUrl) syncSheet(false); else render();
     };
-    const applyText = text => {
-      try {
-        const res = importSheetText(text);
-        const parts = [];
-        if (res.reels) parts.push(`${res.reels} Reels`);
-        if (res.cats) parts.push(`${res.cats} Collections`);
-        toast(`✅ Übernommen: ${parts.join(' & ')}${res.moved ? ` · ${res.moved} neue sind jetzt im Sheet` : ''}`);
-        render();
-      } catch (err) {
-        toast('❌ ' + (err.message || 'Konnte die Zeilen nicht lesen'));
-      }
-    };
-    $('#set-paste-go').onclick = () => applyText($('#set-paste').value);
-    $('#set-file').onchange = e => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => applyText(reader.result);
-      reader.readAsText(file);
+    bindSheetInputs();
+    $('#set-paste-go').onclick = () => {
+      try { showSheetResult(importSheetText($('#set-paste').value)); }
+      catch (err) { toast('❌ ' + (err.message || 'Konnte die Zeilen nicht lesen')); }
     };
     const cr = $('#set-copy-rows'); if (cr) cr.onclick = () => copyText(rows.join('\n'), `📋 ${rows.length} Zeilen kopiert – im Sheet einfügen`);
     const cc = $('#set-copy-changes'); if (cc) cc.onclick = () => copyText(changes.join('\n'), '📋 Liste kopiert');
+    const ms = $('#set-mark-synced'); if (ms) ms.onclick = () => askConfirm('Hast du die Zeilen bzw. Änderungen im Sheet eingetragen? Dann verschwinden sie hier aus der Liste.', 'Ja, erledigt', () => { markSheetSynced(); toast('✔︎ Als im Sheet eingetragen markiert'); render(); });
     const backupBtn = $('#set-backup');
     if (backupBtn) backupBtn.onclick = () => {
       const data = JSON.stringify({ app: 'reel-vault', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: db.settings, local: db.local }, null, 2);
