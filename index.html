@@ -205,24 +205,52 @@
     .fy-chips::-webkit-scrollbar { display: none; }
     .fy-chip { flex-shrink: 0; height: 34px; font-size: 13px; white-space: nowrap; }
     .fy-count { opacity: 0.6; font-size: 11px; }
-    .fy-feed { flex: 1; min-height: 0; overflow-y: auto; scroll-snap-type: y mandatory; overscroll-behavior: contain; scrollbar-width: none; }
-    .fy-feed::-webkit-scrollbar { display: none; }
-    .fy-item { height: 100%; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
-    .fy-media { flex: 1; min-height: 0; background: #000; display: flex; justify-content: center; }
-    .fy-frame { width: var(--fy-w, 100%); max-width: 100%; height: 100%; position: relative; background: #fff; }
-    .fy-frame::before { content: 'Reel wird geladen …'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 14px; }
-    .fy-frame iframe { position: relative; width: 100%; height: 100%; border: 0; display: block; }
-    .fy-frame.pv { background: var(--surface); display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
-    .fy-frame.pv::before { content: none; }
-    .fy-info { height: 76px; flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); background: var(--bg); }
+
+    /* Karten-Stapel wie im Reel Sorter */
+    .fy-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; touch-action: none; }
+    .fy-card {
+      position: absolute; top: 8px; bottom: 8px; left: 0; right: 0; margin: 0 auto;
+      width: var(--fy-cw, 340px); max-width: calc(100% - 16px);
+      display: flex; flex-direction: column; overflow: hidden;
+      border-radius: 22px; background: var(--surface); border: 1px solid var(--line-strong);
+      box-shadow: 0 24px 50px -20px rgba(0, 0, 0, 0.8);
+      will-change: transform, opacity; user-select: none; -webkit-user-select: none;
+    }
+    .fy-card.is-cur { z-index: 2; }
+    .fy-card.is-next { z-index: 1; transform: translateY(10px) scale(0.95); opacity: 0.55; pointer-events: none; }
+    .fy-card.anim { transition: transform 0.3s cubic-bezier(0.2, 0.85, 0.25, 1), opacity 0.3s ease, box-shadow 0.15s; }
+    .fy-card.glow-next { box-shadow: 0 24px 60px -12px rgba(99,102,241,0.55), 0 0 0 1px rgba(99,102,241,0.7); }
+    .fy-card.glow-prev { box-shadow: 0 24px 60px -12px rgba(56,189,248,0.5), 0 0 0 1px rgba(56,189,248,0.7); }
+    .fy-card.glow-cat { box-shadow: 0 24px 60px -12px rgba(16,185,129,0.55), 0 0 0 1px rgba(16,185,129,0.7); }
+    .fy-card.glow-trash { box-shadow: 0 24px 60px -12px rgba(239,68,68,0.55), 0 0 0 1px rgba(239,68,68,0.7); }
+    .fy-media { flex: 1; min-height: 0; position: relative; background: #fff; }
+    .fy-clip { position: absolute; inset: 0; overflow: hidden; }
+    .fy-clip::before { content: 'Reel wird geladen …'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #64748b; font-size: 14px; }
+    .fy-clip iframe { position: relative; width: 100%; height: 100%; border: 0; display: block; }
+    .fy-clip.pv { background: var(--surface); display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
+    .fy-clip.pv::before { content: none; }
+    /* Unsichtbare Wischzonen am Rand des Videos – die Mitte bleibt zum Abspielen frei */
+    .fy-zone { position: absolute; z-index: 2; touch-action: none; cursor: grab; }
+    .fy-zone.t { top: 0; left: 0; right: 0; height: 20%; }
+    .fy-zone.b { bottom: 0; left: 0; right: 0; height: 28%; }
+    .fy-zone.l { top: 20%; bottom: 28%; left: 0; width: 15%; }
+    .fy-zone.r { top: 20%; bottom: 28%; right: 0; width: 15%; }
+    .fy-info { height: 76px; flex-shrink: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); background: var(--surface); cursor: grab; touch-action: none; }
     .fy-text { flex: 1; min-width: 0; font-size: 13px; }
     .fy-line1 { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fy-line1 span { font-weight: 400; color: var(--muted); }
-    .fy-note { color: #c3cad9; font-size: 12px; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .fy-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .fy-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 16px; text-decoration: none; color: var(--text); }
+    .fy-col { font-size: 12px; color: #a5b4fc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fy-note { color: #c3cad9; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .fy-actions { display: flex; gap: 5px; flex-shrink: 0; }
+    .fy-btn { width: 38px; height: 38px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; font-size: 15px; text-decoration: none; color: var(--text); }
     .fy-btn:active { background: var(--accent-soft); }
-    .fy-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 24px; gap: 8px; }
+    .fy-ind { position: absolute; z-index: 5; pointer-events: none; opacity: 0; padding: 7px 14px; border-radius: 12px; font-weight: 700; font-size: 12px; letter-spacing: 0.04em; border: 2px solid; transition: opacity 0.08s; }
+    .fy-ind.up { top: 16px; left: 50%; transform: translateX(-50%); color: #c7d2fe; border-color: #6366f1; background: rgba(30, 27, 75, 0.95); }
+    .fy-ind.down { bottom: 16px; left: 50%; transform: translateX(-50%); color: #bae6fd; border-color: #38bdf8; background: rgba(8, 47, 73, 0.95); }
+    .fy-ind.left { top: 40%; left: 10px; transform: rotate(-10deg); color: #fecaca; border-color: #ef4444; background: rgba(69, 10, 10, 0.95); }
+    .fy-ind.right { top: 40%; right: 10px; transform: rotate(10deg); color: #a7f3d0; border-color: #10b981; background: rgba(2, 44, 34, 0.95); }
+    .fy-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: 24px; gap: 8px; }
+    .toast .toast-btn { margin-left: 10px; color: #a5b4fc; font-weight: 700; }
 
     /* Bottom Sheet */
     .backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.6); opacity: 0; pointer-events: none; transition: opacity 0.18s; }
@@ -277,7 +305,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '1.2.1';
+  const APP_VERSION = '1.3';
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
   const STORE_KEY = 'reel_vault_v1';
@@ -361,12 +389,20 @@
     return fmtDate(ts);
   }
   let toastTimer = null;
-  function toast(msg) {
+  function toast(msg, action) {
     const el = $('#toast');
     el.textContent = msg;
+    el.style.pointerEvents = action ? 'auto' : '';
+    if (action) {
+      const b = document.createElement('button');
+      b.className = 'toast-btn';
+      b.textContent = action.label;
+      b.onclick = () => { el.classList.remove('show'); el.style.pointerEvents = ''; action.fn(); };
+      el.appendChild(b);
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
+    toastTimer = setTimeout(() => { el.classList.remove('show'); el.style.pointerEvents = ''; }, action ? 5000 : 2800);
   }
   function copyText(text, msg) {
     const fallback = () => {
@@ -1004,11 +1040,13 @@
   });
 
   // ---------------------------------------------------------------------------
-  // For You: Doomscroll-Feed durch die eigenen gespeicherten Reels
+  // For You: Karten-Stapel durch die eigenen gespeicherten Reels
+  // hoch = nächstes · runter = vorheriges · rechts = einordnen · links = aussortieren
   // ---------------------------------------------------------------------------
   let feed = null;          // {keys, idx}
-  let feedObserver = null;
+  let deck = null;          // {cur, spare, busy}
   const FEED_INFO_H = 76;
+  const EMBED_HEAD_H = 60;  // Kopfzeile des Instagram-Fensters (Account) über dem Video
 
   function shuffled(arr) {
     const a = arr.slice();
@@ -1036,44 +1074,57 @@
     feed = { keys: buildFeedKeys(), idx: 0 };
     go('#/fy');
   }
-  function stopFeedObserver() {
-    if (feedObserver) { feedObserver.disconnect(); feedObserver = null; }
-  }
+  function stopFeedObserver() { abortCardDrag(); }   // beim Verlassen: laufende Geste beenden
 
   function feedInfoHtml(r, cols) {
     const lbl = collectionLabel(r.collection, cols);
     return `
       <div class="fy-text">
-        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'} <span>· ${esc(lbl.emoji)} ${esc(lbl.name)}${r.nr ? ' · #' + r.nr : ''}</span></div>
+        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}${r.nr ? ` <span>· #${r.nr}</span>` : ''}</div>
+        <div class="fy-col">${esc(lbl.emoji)} ${esc(lbl.name)}</div>
         ${r.note ? `<div class="fy-note">${esc(r.note)}</div>` : ''}
       </div>
       <div class="fy-actions">
-        <button class="fy-btn" data-act="prev" aria-label="Vorheriges Reel">▲</button>
-        <button class="fy-btn" data-act="next" aria-label="Nächstes Reel">▼</button>
-        <a class="fy-btn" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="In Instagram öffnen">↗</a>
-        <button class="fy-btn" data-act="move" aria-label="In andere Collection verschieben">📁</button>
+        <button class="fy-btn" data-act="prev" aria-label="Vorheriges Reel" title="Vorheriges (runter wischen)">▲</button>
+        <button class="fy-btn" data-act="next" aria-label="Nächstes Reel" title="Nächstes (hoch wischen)">▼</button>
+        <a class="fy-btn" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="In Instagram öffnen" title="In Instagram öffnen">↗</a>
+        <button class="fy-btn" data-act="cat" aria-label="Einordnen" title="Einordnen (rechts wischen)">🏷️</button>
       </div>`;
   }
-  function feedFrameHtml(r) {
+  function feedMediaHtml(r) {
     if (IS_PREVIEW) {
       const lbl = collectionLabel(r.collection);
-      return `<div class="pv">
+      return `<div class="fy-clip pv"><div class="pv">
           <div class="pv-emoji">${esc(lbl.emoji)}</div>
           <div class="pv-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}</div>
           ${r.note ? `<div class="pv-note">${esc(r.note)}</div>` : ''}
           <a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener">▶ In Instagram ansehen</a>
           <p class="hint">Vorschau: In der installierten App läuft das Reel direkt hier.</p>
-        </div>`;
+        </div></div>`;
     }
-    return `<iframe src="${esc(r.url + 'embed/')}" scrolling="no" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Instagram-Reel"></iframe>`;
+    return `<div class="fy-clip"><iframe src="${esc(r.url + 'embed/')}" scrolling="no" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" title="Instagram-Reel"></iframe></div>
+      <div class="fy-zone t"></div><div class="fy-zone b"></div><div class="fy-zone l"></div><div class="fy-zone r"></div>`;
+  }
+  const feedReel = i => (feed && i >= 0 && i < feed.keys.length) ? findReel(feed.keys[i]) : null;
+
+  // Karte mit Reel i füllen (lädt das Video neu) bzw. leeren
+  function fillCard(el, i) {
+    const r = feedReel(i);
+    el.dataset.i = r ? i : '';
+    el.innerHTML = r ? `<div class="fy-media">${feedMediaHtml(r)}</div><div class="fy-info">${feedInfoHtml(r, getCollections())}</div>` : '';
+    el.style.visibility = r ? '' : 'hidden';
+  }
+  // Video einer Karte sofort entladen → Ton stoppt (Instagram lässt sich von außen nicht pausieren)
+  function silenceCard(el) {
+    const clip = el && el.querySelector('.fy-clip');
+    if (clip && !IS_PREVIEW) clip.innerHTML = '';
   }
 
   function renderFeed() {
     if (!feed) feed = { keys: buildFeedKeys(), idx: 0 };
-    stopFeedObserver();
     const reels = getReels();
     const cols = getCollections(reels);
-    const byKey = new Map(reels.map(r => [r.key, r]));
+    const byKey = new Set(reels.map(r => r.key));
     feed.keys = feed.keys.filter(k => byKey.has(k));
     feed.idx = Math.min(feed.idx, Math.max(0, feed.keys.length - 1));
     const sel = feedSelection(cols);
@@ -1087,14 +1138,6 @@
       + cols.filter(c => c.count).map(c => chip(c.key, `${esc(c.emoji)} ${esc(c.name)}`, c.count)).join('')
       + (inboxCount ? chip(INBOX, '📥 Inbox', inboxCount) : '');
 
-    const items = feed.keys.map((k, i) => {
-      const r = byKey.get(k);
-      return `<section class="fy-item" data-i="${i}">
-          <div class="fy-media"><div class="fy-frame${IS_PREVIEW ? ' pv' : ''}" data-key="${esc(k)}"></div></div>
-          <div class="fy-info">${feedInfoHtml(r, cols)}</div>
-        </section>`;
-    }).join('');
-
     $('#viewer-root').innerHTML = `
       <div class="viewer fy" id="fy">
         <div class="topbar">
@@ -1103,7 +1146,16 @@
           <button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>
         </div>
         <div class="fy-chips" id="fy-chips">${chips}</div>
-        <div class="fy-feed" id="fy-feed">${items || `<div class="fy-empty"><div style="font-size:40px">🫙</div>In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.</div>`}</div>
+        <div class="fy-stage" id="fy-stage">
+          ${feed.keys.length ? `
+            <article class="fy-card" id="fy-a"></article>
+            <article class="fy-card" id="fy-b"></article>
+            <div class="fy-ind up" id="fy-ind-up">▲ NÄCHSTES</div>
+            <div class="fy-ind down" id="fy-ind-down">▼ ZURÜCK</div>
+            <div class="fy-ind left" id="fy-ind-left">🗑️ AUSSORTIEREN</div>
+            <div class="fy-ind right" id="fy-ind-right">🏷️ EINORDNEN</div>`
+          : `<div class="fy-empty"><div style="font-size:40px">🫙</div>In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.</div>`}
+        </div>
       </div>`;
 
     $('#fy-back').onclick = goBack;
@@ -1118,91 +1170,219 @@
       feed = { keys: buildFeedKeys(), idx: 0 };
       renderFeed();
     });
-    $('#fy-feed').onclick = e => {
+
+    sizeDeck();
+    if (!feed.keys.length) { deck = null; updateFeedSub(); return; }
+    mountDeck(feed.idx);
+
+    const stage = $('#fy-stage');
+    stage.addEventListener('click', e => {
       const btn = e.target.closest('[data-act]');
-      if (!btn) return;
-      const i = Number(btn.closest('.fy-item').dataset.i);
-      if (btn.dataset.act === 'next') scrollFeedTo(i + 1);
-      if (btn.dataset.act === 'prev') scrollFeedTo(i - 1);
-      if (btn.dataset.act === 'move') {
-        const key = feed.keys[i];
-        openMoveSheet(key, () => {
-          const r = findReel(key);
-          const info = document.querySelector(`.fy-item[data-i="${i}"] .fy-info`);
-          if (r && info) info.innerHTML = feedInfoHtml(r, getCollections());
-        });
-      }
-    };
+      if (!btn || !deck || deck.busy) return;
+      if (btn.dataset.act === 'next') deckGo(1);
+      if (btn.dataset.act === 'prev') deckGo(-1);
+      if (btn.dataset.act === 'cat') deckCategorize();
+    });
+    stage.addEventListener('pointerdown', onCardPointerDown);
+    stage.addEventListener('pointermove', onCardPointerMove);
+    stage.addEventListener('pointerup', onCardPointerUp);
+    stage.addEventListener('pointercancel', abortCardDrag);
+    stage.addEventListener('lostpointercapture', () => { if (cardDrag) abortCardDrag(); });
+    stage.addEventListener('wheel', onDeckWheel, { passive: true });
 
-    sizeFeed();
-    if (!feed.keys.length) { updateFeedSub(); return; }
-    // Auf die aktuelle Position springen (ohne Animation)
-    const target = document.querySelector(`.fy-item[data-i="${feed.idx}"]`);
-    if (target) $('#fy-feed').scrollTop = target.offsetTop;
-    loadFeedAround(feed.idx);
-    updateFeedSub();
-
-    feedObserver = new IntersectionObserver(entries => {
-      entries.forEach(en => {
-        if (en.isIntersecting && en.intersectionRatio >= 0.6) {
-          const i = Number(en.target.dataset.i);
-          if (i !== feed.idx) { feed.idx = i; loadFeedAround(i); updateFeedSub(); }
-        }
-      });
-    }, { root: $('#fy-feed'), threshold: [0.6] });
-    document.querySelectorAll('#fy-feed .fy-item').forEach(el => feedObserver.observe(el));
-
-    if (!db.local.fyHint) {
-      db.local.fyHint = true;
+    if (!db.local.fyHint2) {
+      db.local.fyHint2 = true;
       saveDb();
-      toast(IS_PREVIEW ? 'Nach oben wischen für das nächste Reel' : 'Tipp aufs Video startet es · nach oben wischen für das nächste');
+      toast('Hoch wischen = nächstes · rechts = einordnen · links = aussortieren');
     }
   }
 
-  // Breite so wählen, dass ein Hochformat-Reel samt Kopfzeile ins Bild passt
-  function sizeFeed() {
-    const el = $('#fy-feed');
-    if (!el) return;
-    const frameH = el.clientHeight - FEED_INFO_H;
-    const w = Math.min(el.clientWidth, Math.max(300, Math.floor((frameH - 56) / 1.78)));
-    el.style.setProperty('--fy-w', w + 'px');
+  // Kartenbreite = genau ein Hochformat-Reel samt Kopfzeile, ohne Ränder im Video
+  function sizeDeck() {
+    const stage = $('#fy-stage');
+    if (!stage) return;
+    const mediaH = stage.clientHeight - 16 - FEED_INFO_H;
+    const w = Math.min(stage.clientWidth - 16, Math.max(300, Math.floor((mediaH - EMBED_HEAD_H) * 9 / 16)));
+    stage.style.setProperty('--fy-cw', w + 'px');
   }
-  window.addEventListener('resize', () => { if (route().name === 'fy') sizeFeed(); });
+  window.addEventListener('resize', () => { if (route().name === 'fy') sizeDeck(); });
 
-  // Nur das aktuelle Reel und seine Nachbarn laden – der Rest bleibt leer (spart Akku & Speicher)
-  function loadFeedAround(i) {
-    const byKey = new Map(getReels().map(r => [r.key, r]));
-    document.querySelectorAll('#fy-feed .fy-frame').forEach(el => {
-      const j = Number(el.closest('.fy-item').dataset.i);
-      const want = Math.abs(j - i) <= 1;
-      if (want && el.dataset.loaded !== '1') {
-        const r = byKey.get(el.dataset.key);
-        if (r) { el.innerHTML = feedFrameHtml(r); el.dataset.loaded = '1'; }
-      } else if (!want && el.dataset.loaded === '1') {
-        el.innerHTML = '';
-        el.dataset.loaded = '';
-      }
+  function mountDeck(i) {
+    const a = $('#fy-a'), b = $('#fy-b');
+    if (!a || !b) return;
+    [a, b].forEach(el => { el.className = 'fy-card'; el.style.cssText = ''; });
+    a.classList.add('is-cur');
+    b.classList.add('is-next');
+    feed.idx = i;
+    fillCard(a, i);
+    fillCard(b, i + 1);   // nächstes Reel lädt schon (spielt aber erst nach Tipp)
+    deck = { cur: a, spare: b, busy: false };
+    updateFeedSub();
+  }
+
+  // Zum nächsten (dir = 1) bzw. vorherigen (dir = -1) Reel. outTransform: wohin die Karte fliegt.
+  function deckGo(dir, outTransform) {
+    if (!deck || deck.busy || !feed) return;
+    const i = feed.idx;
+    const target = i + dir;
+    if (target < 0 || target >= feed.keys.length) {
+      bounceCard(deck.cur);
+      toast(target < 0 ? 'Das ist das erste Reel' : 'Das war das letzte Reel 🎉');
+      return;
+    }
+    deck.busy = true;
+    const old = deck.cur, inn = deck.spare;
+    silenceCard(old);                       // Ton der alten Karte sofort aus
+
+    if (dir === 1) {
+      old.classList.add('anim');
+      old.style.transform = outTransform || 'translateY(-115%) rotate(-3deg)';
+      old.style.opacity = '0';
+      inn.classList.add('anim');
+      inn.classList.remove('is-next');
+      inn.classList.add('is-cur');
+    } else {
+      // Vorheriges Reel kommt frisch von oben herein
+      fillCard(inn, target);
+      inn.classList.remove('is-next');
+      inn.classList.add('is-cur');
+      inn.style.zIndex = '3';
+      inn.style.transform = 'translateY(-115%)';
+      inn.style.opacity = '0';
+      void inn.offsetHeight;
+      inn.classList.add('anim');
+      inn.style.transform = '';
+      inn.style.opacity = '';
+      old.classList.add('anim');
+      old.style.transform = 'translateY(10px) scale(0.95)';
+      old.style.opacity = '0.55';
+    }
+    setTimeout(() => {
+      inn.classList.remove('anim');
+      inn.style.zIndex = '';
+      old.className = 'fy-card is-next';
+      old.style.cssText = '';
+      fillCard(old, target + 1);           // neue Nachbar-Karte, frisch geladen (stumm)
+      deck.cur = inn;
+      deck.spare = old;
+      feed.idx = target;
+      deck.busy = false;
+      updateFeedSub();
+    }, 300);
+  }
+
+  function bounceCard(el) {
+    if (!el) return;
+    el.classList.add('anim');
+    el.style.transform = 'translateY(-14px)';
+    setTimeout(() => { el.style.transform = ''; setTimeout(() => el.classList.remove('anim'), 300); }, 140);
+  }
+
+  // Rechts: in eine andere Collection einordnen, danach weiter
+  function deckCategorize() {
+    if (!deck || deck.busy) return;
+    const key = feed.keys[feed.idx];
+    openMoveSheet(key, () => {
+      if (feed.idx + 1 < feed.keys.length) deckGo(1, 'translateX(130%) rotate(14deg)');
+      else { const r = findReel(key); const info = deck.cur.querySelector('.fy-info'); if (r && info) info.innerHTML = feedInfoHtml(r, getCollections()); }
     });
   }
-  function scrollFeedTo(i) {
-    if (!feed || i < 0 || i >= feed.keys.length) return;
-    const el = document.querySelector(`.fy-item[data-i="${i}"]`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Links: aussortieren (Trash) – mit Rückgängig
+  function deckTrash() {
+    if (!deck || deck.busy) return;
+    const pos = feed.idx;
+    const key = feed.keys[pos];
+    const r = findReel(key);
+    if (!r) return;
+    const prev = r.collection;
+    setReelCollection(key, TRASH);
+    const undo = () => {
+      setReelCollection(key, prev);
+      if (route().name === 'fy' && deck) mountDeck(pos);
+      toast('↩️ Wiederhergestellt');
+    };
+    if (pos + 1 < feed.keys.length) {
+      deckGo(1, 'translateX(-130%) rotate(-14deg)');
+    } else {
+      const info = deck.cur.querySelector('.fy-info');
+      if (info) info.innerHTML = feedInfoHtml(findReel(key), getCollections());
+    }
+    toast('🗑️ Aussortiert', { label: 'Rückgängig', fn: undo });
   }
+
+  // --- Wischen (Maus, Finger, Stift) – robust wie im Reel Sorter ---
+  let cardDrag = null;  // {id, x0, y0, dx, dy}
+  function setIndicators(dx, dy) {
+    const ids = { up: 0, down: 0, left: 0, right: 0 };
+    const card = deck && deck.cur;
+    if (card) card.classList.remove('glow-next', 'glow-prev', 'glow-cat', 'glow-trash');
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    if (ay > ax && dy < -40) { ids.up = Math.min(1, -dy / 120); card && card.classList.add('glow-next'); }
+    else if (ay > ax && dy > 40) { ids.down = Math.min(1, dy / 120); card && card.classList.add('glow-prev'); }
+    else if (ax > ay && dx < -40) { ids.left = Math.min(1, -dx / 120); card && card.classList.add('glow-trash'); }
+    else if (ax > ay && dx > 40) { ids.right = Math.min(1, dx / 120); card && card.classList.add('glow-cat'); }
+    Object.entries(ids).forEach(([k, v]) => { const el = $('#fy-ind-' + k); if (el) el.style.opacity = String(v); });
+  }
+  function onCardPointerDown(e) {
+    if (!deck || deck.busy || $('#sheet').classList.contains('open')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!e.target.closest('.fy-card.is-cur') || e.target.closest('a, button, iframe')) return;
+    cardDrag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
+    deck.cur.classList.remove('anim');
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+  }
+  function onCardPointerMove(e) {
+    if (!cardDrag || e.pointerId !== cardDrag.id || !deck) return;
+    if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) { abortCardDrag(); return; }  // Loslassen verpasst
+    cardDrag.dx = e.clientX - cardDrag.x0;
+    cardDrag.dy = e.clientY - cardDrag.y0;
+    deck.cur.style.transform = `translate(${cardDrag.dx}px, ${cardDrag.dy}px) rotate(${cardDrag.dx * 0.03}deg)`;
+    setIndicators(cardDrag.dx, cardDrag.dy);
+  }
+  function onCardPointerUp(e) {
+    if (!cardDrag || e.pointerId !== cardDrag.id || !deck) return;
+    const { dx, dy } = cardDrag;
+    cardDrag = null;
+    setIndicators(0, 0);
+    const ax = Math.abs(dx), ay = Math.abs(dy);
+    const card = deck.cur;
+    if (ay > ax && dy < -90 && feed.idx + 1 < feed.keys.length) return deckGo(1);
+    if (ay > ax && dy > 90 && feed.idx > 0) return deckGo(-1);
+    card.classList.add('anim');
+    card.style.transform = '';
+    if (ax > ay && dx < -100) return deckTrash();
+    if (ax > ay && dx > 100) return deckCategorize();
+    if (ay > ax && Math.abs(dy) > 90) toast(dy < 0 ? 'Das war das letzte Reel 🎉' : 'Das ist das erste Reel');
+  }
+  function abortCardDrag() {
+    if (!cardDrag) return;
+    cardDrag = null;
+    setIndicators(0, 0);
+    if (deck && deck.cur) { deck.cur.classList.add('anim'); deck.cur.style.transform = ''; }
+  }
+  window.addEventListener('blur', abortCardDrag);
+
+  let wheelLock = 0;
+  function onDeckWheel(e) {
+    if (Math.abs(e.deltaY) < 25 || Date.now() < wheelLock) return;
+    wheelLock = Date.now() + 500;
+    deckGo(e.deltaY > 0 ? 1 : -1);
+  }
+
   function updateFeedSub() {
     const sub = $('#fy-sub');
     if (!sub || !feed) return;
     const cols = getCollections();
     const sel = feedSelection(cols);
-    const what = sel.length
-      ? sel.map(k => { const l = collectionLabel(k, cols); return l.name; }).join(', ')
-      : 'Alles';
+    const what = sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles';
     sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
   }
   window.addEventListener('keydown', e => {
-    if (route().name !== 'fy' || $('#sheet').classList.contains('open') || !feed) return;
-    if (['ArrowDown', 'PageDown', 'j'].includes(e.key)) { e.preventDefault(); scrollFeedTo(feed.idx + 1); }
-    if (['ArrowUp', 'PageUp', 'k'].includes(e.key)) { e.preventDefault(); scrollFeedTo(feed.idx - 1); }
+    if (route().name !== 'fy' || $('#sheet').classList.contains('open') || !deck) return;
+    if (['ArrowDown', 'PageDown', 'j'].includes(e.key)) { e.preventDefault(); deckGo(1); }
+    if (['ArrowUp', 'PageUp', 'k'].includes(e.key)) { e.preventDefault(); deckGo(-1); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); deckCategorize(); }
+    if (e.key === 'ArrowLeft') { e.preventDefault(); deckTrash(); }
   });
 
   // ---------------------------------------------------------------------------
@@ -1389,15 +1569,16 @@
       .sort((a, b) => a.addedAt - b.addedAt)
       .map((r, i) => {
         const col = cols.find(c => c.key === r.collection);
+        const isTrash = r.collection === TRASH;
         return [
           `Beitrag ${maxNr + i + 1}`,
           fmtDate(r.addedAt),
           fmtDateTime(r.addedAt),
           r.url,
           r.creator ? '@' + r.creator : '',
-          col ? col.sheetName : 'Offen',
-          r.note || '–',
-          col ? 'Sortiert' : 'Offen',
+          isTrash ? 'Trash' : (col ? col.sheetName : 'Offen'),
+          isTrash ? '–' : (r.note || '–'),
+          isTrash ? 'Ausgemustert' : (col ? 'Sortiert' : 'Offen'),
           ''
         ].map(sanitizeCell).join('\t');
       });
