@@ -277,7 +277,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '1.2';
+  const APP_VERSION = '1.2.1';
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
   const STORE_KEY = 'reel_vault_v1';
@@ -411,11 +411,24 @@
       return u;
     }
   }
+  // Ist das ein "Im Web veröffentlichen"-Link? (…/spreadsheets/d/e/…/pub…)
+  function isPublishedLink(u) { return /\/spreadsheets\/d\/e\/[^/]+\/pub/.test(String(u || '')); }
+  const SHEET_HELP = 'Bitte den Link aus „Datei → Freigeben → Im Web veröffentlichen“ (Blatt wählen, Format CSV) verwenden – nicht den Link aus der Adresszeile. Oder unten „Sheet-Zeilen einfügen“ nutzen.';
   async function fetchText(url) {
-    const res = await fetch(url, { cache: 'no-store' });
+    let res;
+    try {
+      res = await fetch(url, { cache: 'no-store' });
+    } catch (_) {
+      // Netzwerk- bzw. Zugriffsfehler ("Failed to fetch"): meist ein nicht veröffentlichtes Sheet
+      if (!navigator.onLine) throw new Error('Keine Internetverbindung.');
+      throw new Error(isPublishedLink(url)
+        ? 'Das Sheet ist gerade nicht erreichbar. Prüfe die Internetverbindung und ob das Blatt noch veröffentlicht ist (Datei → Freigeben → Im Web veröffentlichen).'
+        : 'Die App darf dieses Sheet nicht abrufen – es ist nicht veröffentlicht. ' + SHEET_HELP);
+    }
+    if (res.status === 401 || res.status === 403 || res.status === 404) throw new Error(`Kein Zugriff auf das Sheet (Fehler ${res.status}). ` + SHEET_HELP);
     if (!res.ok) throw new Error(`Sheet antwortet mit Fehler ${res.status}`);
     const text = (await res.text()).replace(/^﻿/, '');
-    if (/^\s*</.test(text)) throw new Error('Kein CSV erhalten – ist das Blatt „im Web veröffentlicht“ (Format CSV)?');
+    if (/^\s*</.test(text)) throw new Error('Kein CSV erhalten. ' + SHEET_HELP);
     return text;
   }
   // CSV-Parser (Anführungszeichen, Kommas & Zeilenumbrüche in Zellen)
@@ -591,7 +604,7 @@
     } catch (e) {
       db.sheet.error = String((e && e.message) || e);
       saveDb();
-      if (!silent) toast('❌ ' + (navigator.onLine ? db.sheet.error : 'Keine Internetverbindung'));
+      if (!silent) toast('❌ Sheet konnte nicht geladen werden – Details unter ⚙️');
     } finally {
       syncing = false;
       render();
@@ -1433,7 +1446,7 @@
         <label class="field"><span>Link „Kategorienreferenz“ (CSV, optional)</span><input class="input" id="set-cat" type="url" placeholder="für Emojis & Reihenfolge deiner Collections" value="${esc(db.settings.catUrl)}"></label>
         <button class="btn primary block" id="set-save">Speichern & Sheet laden</button>
         <div class="status-line" style="margin:10px 2px 0">${syncStatusHtml()}</div>
-        ${db.sheet.error ? `<div class="notice" style="margin-top:10px">${esc(db.sheet.error)}</div>` : ''}
+        ${db.sheet.error ? `<div class="notice" style="margin-top:10px"><b>Sheet nicht geladen:</b> ${esc(db.sheet.error)}</div>` : ''}
         <details style="margin-top:8px">
           <summary>So bekommst du den Link</summary>
           <ol>
@@ -1484,6 +1497,8 @@
       db.settings.dbUrl = $('#set-db').value.trim();
       db.settings.catUrl = $('#set-cat').value.trim();
       saveDb();
+      const notPublished = [db.settings.dbUrl, db.settings.catUrl].some(u => u && /docs\.google\.com\/spreadsheets/.test(u) && !isPublishedLink(u));
+      if (notPublished) toast('ℹ️ Das sieht nach dem normalen Sheet-Link aus – klappt nur, wenn das Sheet für „Jeder mit dem Link“ freigegeben ist');
       if (db.settings.dbUrl) syncSheet(false); else render();
     };
     const applyText = text => {
