@@ -200,6 +200,8 @@
     .fy-banner .name { font-weight: 700; font-size: 16px; }
     .fy-banner .count { font-size: 13px; opacity: 0.85; }
     .fy-banner .chev { margin-left: auto; font-size: 24px; opacity: 0.8; }
+    .fy-banner.sort { background: linear-gradient(120deg, #b45309, #be185d); box-shadow: 0 10px 28px -14px rgba(190, 24, 93, 0.9); }
+    .chip .num { font-size: 11px; font-weight: 700; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 6px; padding: 0 5px; }
     .viewer.fy { padding-bottom: var(--safe-bottom); }
     .fy-chips { display: flex; gap: 8px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; scrollbar-width: none; }
     .fy-chips::-webkit-scrollbar { display: none; }
@@ -305,7 +307,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '1.3';
+  const APP_VERSION = '1.4';
   // Vorschau-Modus (z. B. als claude.ai-Seite): kein direkter Sheet-Abruf, keine Instagram-Einbettung
   const IS_PREVIEW = window.__REEL_VAULT_PREVIEW__ === true;
   const STORE_KEY = 'reel_vault_v1';
@@ -617,6 +619,346 @@
     return { reels: reels.length, cats: cats.length, moved };
   }
 
+  // ---------------------------------------------------------------------------
+  // Instagram-Export (saved_posts.html / .json) – Parser aus dem Reel Sorter
+  // ---------------------------------------------------------------------------
+  function normalizeInstagramUrl(raw) { const ig = parseIgUrl(raw); return ig ? ig.url : ''; }
+  const MONTH_MAP = {
+    jan: 0, januar: 0, january: 0,
+    feb: 1, februar: 1, february: 1,
+    mär: 2, mar: 2, märz: 2, maerz: 2, march: 2,
+    apr: 3, april: 3,
+    mai: 4, may: 4,
+    jun: 5, juni: 5, june: 5,
+    jul: 6, juli: 6, july: 6,
+    aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8,
+    okt: 9, oct: 9, oktober: 9, october: 9,
+    nov: 10, november: 10,
+    dez: 11, dec: 11, dezember: 11, december: 11
+  };
+
+  function parseMetaDateString(text) {
+    if (!text) return { ts: 0, rawDateText: '' };
+
+    // 1. Format: Mai/02/2018 11:58 AM oder May/02/2018 11:58 PM
+    const slashRegex = /([A-Za-zäöüÄÖÜ]+)\s*\/\s*(\d{1,2})\s*\/\s*(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?)?/i;
+    const m1 = text.match(slashRegex);
+    if (m1) {
+      const monthIdx = MONTH_MAP[m1[1].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const day = parseInt(m1[2], 10);
+        const year = parseInt(m1[3], 10);
+        let hour = m1[4] ? parseInt(m1[4], 10) : 12;
+        const minute = m1[5] ? parseInt(m1[5], 10) : 0;
+        const ampm = m1[6] ? m1[6].toUpperCase() : '';
+        if (ampm === 'PM' && hour < 12) hour += 12;
+        if (ampm === 'AM' && hour === 12) hour = 0;
+        const dt = new Date(year, monthIdx, day, hour, minute, 0);
+        return { ts: dt.getTime(), rawDateText: m1[0].trim() };
+      }
+    }
+
+    // 2. Format: "Nov 12, 2026 10:30 AM" oder "May 02, 2018, 11:58 AM"
+    const wordRegex = /([A-Za-zäöüÄÖÜ]{3,9})\s+(\d{1,2}),?\s+(\d{4})(?:[\s,]+(\d{1,2}):(\d{2})(?:\s*(AM|PM))?)?/i;
+    const m2 = text.match(wordRegex);
+    if (m2) {
+      const monthIdx = MONTH_MAP[m2[1].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const day = parseInt(m2[2], 10);
+        const year = parseInt(m2[3], 10);
+        let hour = m2[4] ? parseInt(m2[4], 10) : 12;
+        const minute = m2[5] ? parseInt(m2[5], 10) : 0;
+        const ampm = m2[6] ? m2[6].toUpperCase() : '';
+        if (ampm === 'PM' && hour < 12) hour += 12;
+        if (ampm === 'AM' && hour === 12) hour = 0;
+        const dt = new Date(year, monthIdx, day, hour, minute, 0);
+        return { ts: dt.getTime(), rawDateText: m2[0].trim() };
+      }
+    }
+
+    // 3. Deutsches Format: "02. Mai 2018" oder "02.05.2018 11:58"
+    const deWordRegex = /(\d{1,2})\.\s*([A-Za-zäöüÄÖÜ]{3,9})\s+(\d{4})(?:[\s,um]+(\d{1,2}):(\d{2}))?/i;
+    const m3 = text.match(deWordRegex);
+    if (m3) {
+      const monthIdx = MONTH_MAP[m3[2].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const day = parseInt(m3[1], 10);
+        const year = parseInt(m3[3], 10);
+        const hour = m3[4] ? parseInt(m3[4], 10) : 12;
+        const minute = m3[5] ? parseInt(m3[5], 10) : 0;
+        const dt = new Date(year, monthIdx, day, hour, minute, 0);
+        return { ts: dt.getTime(), rawDateText: m3[0].trim() };
+      }
+    }
+
+    const numRegex = /(\d{2})\.(\d{2})\.(\d{4})(?:[\s,]+(\d{1,2}):(\d{2}))?/;
+    const m4 = text.match(numRegex);
+    if (m4) {
+      const day = parseInt(m4[1], 10);
+      const monthIdx = parseInt(m4[2], 10) - 1;
+      const year = parseInt(m4[3], 10);
+      const hour = m4[4] ? parseInt(m4[4], 10) : 12;
+      const minute = m4[5] ? parseInt(m4[5], 10) : 0;
+      const dt = new Date(year, monthIdx, day, hour, minute, 0);
+      return { ts: dt.getTime(), rawDateText: m4[0].trim() };
+    }
+
+    return { ts: 0, rawDateText: '' };
+  }
+
+  function deepScanJsonForReels(node, results = [], seen = new Set(), context = {}) {
+    if (!node || typeof node !== 'object') return results;
+
+    if (Array.isArray(node)) {
+      node.forEach(item => deepScanJsonForReels(item, results, seen, context));
+      return results;
+    }
+
+    let localCreator = context.creator || '';
+    let localTs = context.ts || 0;
+    let localCaption = context.caption || '';
+
+    if (typeof node.title === 'string' && node.title.trim()) {
+      localCreator = node.title.trim().replace(/^@/, '');
+    }
+    if (typeof node.timestamp === 'number' && node.timestamp > 1000000000) {
+      localTs = node.timestamp < 100000000000 ? node.timestamp * 1000 : node.timestamp;
+    }
+    if (node.string_map_data && typeof node.string_map_data === 'object') {
+      const smd = node.string_map_data;
+      const savedObj = smd['Saved on'] || smd['Gespeichert am'] || Object.values(smd).find(v => v && v.href);
+      if (savedObj) {
+        if (typeof savedObj.timestamp === 'number' && savedObj.timestamp > 1000000000) {
+          localTs = savedObj.timestamp < 100000000000 ? savedObj.timestamp * 1000 : savedObj.timestamp;
+        }
+        if (typeof savedObj.href === 'string') {
+          const clean = normalizeInstagramUrl(savedObj.href);
+          if (clean && !seen.has(clean)) {
+            seen.add(clean);
+            results.push({
+              url: clean,
+              creator: localCreator || 'instagram_user',
+              ts: localTs,
+              rawDateText: '',
+              caption: localCaption,
+              slides: [1]
+            });
+          }
+        }
+      }
+    }
+
+    for (const [k, v] of Object.entries(node)) {
+      if (typeof v === 'string') {
+        const clean = normalizeInstagramUrl(v);
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          results.push({
+            url: clean,
+            creator: localCreator || 'instagram_user',
+            ts: localTs,
+            rawDateText: '',
+            caption: localCaption,
+            slides: [1]
+          });
+        } else if ((k === 'value' || k === 'caption' || k === 'text') && v.length > 20 && !v.startsWith('http')) {
+          localCaption = v;
+        }
+      } else if (v && typeof v === 'object') {
+        deepScanJsonForReels(v, results, seen, {
+          creator: localCreator,
+          ts: localTs,
+          caption: localCaption
+        });
+      }
+    }
+    return results;
+  }
+
+  function countUniquePostUrls(el) {
+    const urls = new Set();
+    el.querySelectorAll('a[href*="instagram.com"]').forEach(link => {
+      const clean = normalizeInstagramUrl(link.getAttribute('href') || '');
+      if (clean) urls.add(clean);
+    });
+    return urls.size;
+  }
+
+  function findBestCardContainerForAnchor(anchor) {
+    // 1) Typischer Container eines Eintrags im Meta-Export (div.pam / ._a6-g)
+    const metaBox = anchor.closest('div.pam, ._a6-g');
+    if (metaBox && countUniquePostUrls(metaBox) === 1) return metaBox;
+
+    // 2) Sonst hochwandern, solange der Container genau EINEN (eindeutigen) Beitrag enthält.
+    //    Der deutsche Export ist tief verschachtelt (Tabellen) -> bis zu 15 Ebenen.
+    let curr = anchor.parentElement;
+    let best = curr || anchor;
+    for (let depth = 0; depth < 15 && curr && curr.tagName !== 'BODY'; depth++) {
+      if (countUniquePostUrls(curr) !== 1) break;
+      best = curr;
+      if (parseMetaDateString(curr.textContent || '').ts > 0) return curr;
+      curr = curr.parentElement;
+    }
+    return best;
+  }
+
+  // Feldbezeichnungen im Instagram-Export (deutsch & englisch) – sind keine Inhalte
+  const EXPORT_LABELS = new Set([
+    'url', 'link', 'untertitel', 'bildunterschrift', 'caption', 'titel', 'title',
+    'eigentümer', 'eigentuemer', 'besitzer', 'owner', 'name', 'benutzername', 'username',
+    'hashtags', 'zeit', 'time', 'gespeichert am', 'saved on', 'erstellt', 'creation timestamp',
+    'medien', 'media', 'beitrag', 'post', 'reel'
+  ]);
+  const isExportLabel = t => EXPORT_LABELS.has(String(t || '').trim().toLowerCase().replace(/:$/, ''));
+
+  // Wert direkt nach einer Feldbezeichnung (bis zur nächsten Bezeichnung)
+  function valueAfterLabel(parts, labels, startIdx = 0) {
+    for (let i = startIdx; i < parts.length; i++) {
+      const lower = parts[i].toLowerCase().replace(/:$/, '');
+      if (labels.includes(lower)) {
+        const vals = [];
+        for (let j = i + 1; j < parts.length && !isExportLabel(parts[j]); j++) vals.push(parts[j]);
+        if (vals.length) return { value: vals.join(' '), index: i };
+      }
+    }
+    return { value: '', index: -1 };
+  }
+
+  function parseHtmlExport(htmlText) {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(htmlText, 'text/html');
+    const anchors = Array.from(doc.querySelectorAll('a[href*="instagram.com"]'));
+    const seen = new Set();
+    const extracted = [];
+
+    anchors.forEach(a => {
+      const cleanUrl = normalizeInstagramUrl(a.getAttribute('href') || '');
+      if (!cleanUrl || seen.has(cleanUrl)) return;
+      seen.add(cleanUrl);
+
+      const block = findBestCardContainerForAnchor(a);
+      // Textstücke einzeln einsammeln (textContent würde alles ohne Trennzeichen zusammenkleben)
+      const parts = [];
+      if (block) {
+        const walker = doc.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const t = (walker.currentNode.nodeValue || '').replace(/\s+/g, ' ').trim();
+          if (t) parts.push(t);
+        }
+      }
+      const parsedDate = parseMetaDateString(parts.join('\n'));
+      // Reine Datums-Textstücke nicht als Ersteller/Beschreibung verwenden
+      const isDatePart = t => { const d = parseMetaDateString(t); return d.ts > 0 && d.rawDateText.length >= t.length - 3; };
+      const contentParts = parts.filter(t => !isDatePart(t));
+
+      // Ersteller: 1) Profil-Link (instagram.com/<name>)  2) "Benutzername"/"Name" nach "Eigentümer"  3) Überschrift
+      let creator = '';
+      if (block) {
+        for (const link of block.querySelectorAll('a[href*="instagram.com"]')) {
+          try {
+            const u = new URL(link.getAttribute('href') || '');
+            const segs = u.pathname.split('/').filter(Boolean);
+            if (segs.length === 1 && !/^(reel|p|tv|explore|stories|_u)$/i.test(segs[0])) { creator = segs[0]; break; }
+            if (segs.length === 2 && segs[0] === '_u') { creator = segs[1]; break; }
+          } catch (_) {}
+        }
+      }
+      if (!creator) {
+        const ownerIdx = parts.findIndex(t => ['eigentümer', 'eigentuemer', 'besitzer', 'owner'].includes(t.toLowerCase().replace(/:$/, '')));
+        const fromUser = valueAfterLabel(contentParts, ['benutzername', 'username'], Math.max(0, ownerIdx));
+        const fromName = valueAfterLabel(contentParts, ['name'], Math.max(0, ownerIdx));
+        creator = fromUser.value || fromName.value;
+      }
+      if (!creator && block) {
+        const heading = block.querySelector('h2, h3');
+        const cand = heading ? heading.textContent.trim() : '';
+        if (cand && cand.length < 45 && !cand.includes('http') && !isExportLabel(cand) && !parseMetaDateString(cand).ts) creator = cand;
+      }
+      creator = (creator || 'instagram_user').replace(/^@/, '').trim();
+
+      // Beschreibung: Wert nach "Untertitel"/"Caption", sonst alle übrigen Textstücke
+      let caption = valueAfterLabel(contentParts, ['untertitel', 'bildunterschrift', 'caption', 'titel', 'title']).value;
+      // Beschriftetes Format (URL/Untertitel/Eigentümer…) ohne Untertitel -> Notiz bleibt leer
+      const isLabeledFormat = parts.some(t => isExportLabel(t));
+      if (!caption && !isLabeledFormat) {
+        caption = parts
+          .filter(t => !t.startsWith('http') && !isExportLabel(t) && t !== creator && t !== parsedDate.rawDateText)
+          .join(' · ');
+      }
+      caption = caption.slice(0, 400);
+
+      extracted.push({
+        url: cleanUrl,
+        creator,
+        ts: parsedDate.ts,
+        rawDateText: parsedDate.rawDateText,
+        caption,
+        slides: [1]
+      });
+    });
+
+    if (extracted.length === 0) {
+      throw new Error('Keine Instagram-Beiträge (/reel/ oder /p/) in der HTML-Datei gefunden.');
+    }
+
+    // Instagram speichert in HTML von oben (neueste) nach unten (älteste) -> umdrehen!
+    extracted.reverse();
+    return extracted;
+  }
+
+  function parseInstagramExport(text) {
+    const t = String(text || '').replace(/^\uFEFF/, '').trim();
+    if (!t) throw new Error('Die Datei ist leer.');
+    if (t.startsWith('{') || t.startsWith('[')) {
+      const items = deepScanJsonForReels(JSON.parse(t));
+      if (!items.length) throw new Error('Keine Instagram-Beiträge in dieser JSON-Datei gefunden.');
+      return items.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    }
+    return parseHtmlExport(t);  // ältester Beitrag zuerst
+  }
+
+  // Export übernehmen: neue Beiträge → Unsortiert; schon vorhandene behalten ihre Collection
+  function importInstagramExport(text) {
+    const items = parseInstagramExport(text);
+    const known = new Set([...db.sheet.reels.map(r => r.key), ...db.local.reels.map(r => r.key)]);
+    const byKey = new Map(db.local.reels.map(r => [r.key, r]));
+    const now = Date.now();
+    let added = 0, updated = 0;
+    items.forEach((it, idx) => {
+      const ig = parseIgUrl(it.url);
+      if (!ig) return;
+      const nr = idx + 1;  // Beitrag-Nr wie im Reel Sorter: chronologisch, ältester = 1
+      const existing = byKey.get(ig.key);
+      if (existing) {
+        existing.nr = nr;
+        if (!existing.savedAt && it.ts) existing.savedAt = it.ts;
+        if (!existing.savedText && it.rawDateText) existing.savedText = it.rawDateText;
+        if (!existing.creator && it.creator && it.creator !== 'instagram_user') existing.creator = it.creator;
+        if (!existing.note && it.caption) existing.note = it.caption;
+        updated++;
+        return;
+      }
+      if (known.has(ig.key)) return;   // steht schon im Sheet
+      db.local.reels.push({
+        key: ig.key, url: ig.url, collection: INBOX, origin: 'export', nr,
+        creator: it.creator && it.creator !== 'instagram_user' ? it.creator : '',
+        note: it.caption || '', savedAt: it.ts || 0, savedText: it.rawDateText || '', addedAt: now
+      });
+      known.add(ig.key);
+      added++;
+    });
+    saveDb();
+    return { total: items.length, added, updated };
+  }
+
+  // Deine Kanäle (aus dem Reel Sorter) als Vorlage
+  const CHANNEL_PRESET = [
+    ['🍳', 'AS_Cooking'], ['💰', 'AS_Finance'], ['🏋️', 'AS_Fitness'], ['💡', 'AS_LifeAdvices'],
+    ['🏛️', 'AS_Philosophy'], ['🧠', 'AS_Psychology'], ['😂', 'AS_Relatable'], ['🤔', 'AS_Thoughts'],
+    ['🎲', 'AS_RandomWissen'], ['🌀', 'AS_ThinkAboutThat']
+  ];
+
   let syncing = false;
   async function syncSheet(silent) {
     if (!db.settings.dbUrl || IS_PREVIEW) {
@@ -667,11 +1009,14 @@
     db.local.reels.forEach(r => {
       if (seen.has(r.key)) return;
       seen.add(r.key);
+      const savedTs = r.savedAt || r.addedAt;
       out.push({
-        key: r.key, url: r.url, nr: 0,
-        added: fmtDate(r.addedAt), orig: fmtDateTime(r.addedAt),
+        key: r.key, url: r.url, nr: r.nr || 0,
+        added: r.sortedAt ? fmtDate(r.sortedAt) : (r.origin === 'export' ? '' : fmtDate(r.addedAt)),
+        orig: r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
         creator: r.creator || '', note: r.note || '', category: '',
-        source: 'local', collection: r.collection || INBOX, sort: 1e12 + r.addedAt
+        source: 'local', origin: r.origin || 'share', collection: r.collection || INBOX,
+        sort: savedTs || r.nr || 0
       });
     });
     return out;
@@ -708,7 +1053,7 @@
     return list.slice().sort((a, b) => (a.sort - b.sort) * dir);
   }
   function collectionLabel(key, cols) {
-    if (key === INBOX) return { emoji: '📥', name: 'Inbox' };
+    if (key === INBOX) return { emoji: '📥', name: 'Unsortiert' };
     if (key === TRASH) return { emoji: '🗑️', name: 'Trash' };
     const c = (cols || getCollections()).find(x => x.key === key);
     return c ? { emoji: c.emoji, name: c.name } : { emoji: '📥', name: 'Inbox' };
@@ -719,6 +1064,7 @@
     const local = db.local.reels.find(r => r.key === reelKey);
     if (local) {
       local.collection = collectionKey;
+      local.sortedAt = collectionKey === INBOX ? 0 : Date.now();
     } else {
       const sheetReel = db.sheet.reels.find(r => r.key === reelKey);
       if (!sheetReel) return;
@@ -787,9 +1133,9 @@
   // ---------------------------------------------------------------------------
   function syncStatusHtml() {
     if (!db.settings.dbUrl || IS_PREVIEW) {
-      return db.sheet.reels.length
-        ? `<span class="dot"></span> Sheet-Daten ${timeAgo(db.sheet.fetchedAt)} eingefügt · ${db.sheet.reels.length} Reels`
-        : `<span class="dot off"></span> Noch keine Sheet-Daten`;
+      if (db.sheet.reels.length) return `<span class="dot"></span> Sheet-Daten ${timeAgo(db.sheet.fetchedAt)} eingefügt · ${db.sheet.reels.length} Reels`;
+      const n = db.local.reels.filter(r => r.collection !== TRASH).length;
+      return n ? `<span class="dot"></span> ${n} Reels in der App` : `<span class="dot off"></span> Noch keine Reels geladen`;
     }
     if (syncing) return `<span class="dot"></span> Lade Sheet …`;
     if (db.sheet.error) return `<span class="dot err"></span> Sheet nicht geladen (${timeAgo(db.sheet.fetchedAt)} zuletzt ok)`;
@@ -824,15 +1170,24 @@
       $('#view').innerHTML = html;
       bindCards(results, `Suche: ${searchQuery}`);
     } else {
-      if (!db.settings.dbUrl && reels.length === 0) {
+      if (reels.length === 0) {
         html += `
           <div class="card">
             <h2>👋 Willkommen!</h2>
-            <p>${IS_PREVIEW ? 'Füge die Zeilen aus deinem Google Sheet ein' : 'Verbinde dein Google Sheet'}, dann erscheinen hier alle Reels aus deiner Datenbank – sortiert nach deinen Collections.</p>
-            <button class="btn primary block" id="btn-connect">${IS_PREVIEW ? 'Sheet-Zeilen einfügen' : 'Google Sheet verbinden'}</button>
+            <p>Lade deinen Instagram-Export (<code>saved_posts.html</code>). Alle gespeicherten Beiträge landen dann in <b>Unsortiert</b> – und du sortierst sie hier in deine Collections.</p>
+            <label class="btn primary block">📥 Instagram-Export laden<input type="file" class="js-export-file" accept=".html,.htm,.json,text/html,application/json" hidden></label>
+            <details style="margin-top:8px"><summary>Wie bekomme ich die Datei?</summary>${exportHowToHtml()}</details>
+            <button class="btn block" id="btn-connect" style="margin-top:10px">Oder: Google Sheet verbinden</button>
           </div>`;
       }
       const inbox = reelsIn(INBOX, reels, cols);
+      if (inbox.length) {
+        html += `<button class="fy-banner sort" id="btn-sort-inbox">
+            <div class="fy-banner-icon">🗂️</div>
+            <div><div class="name">Sortieren</div><div class="count">${inbox.length} ${inbox.length === 1 ? 'Beitrag' : 'Beiträge'} in Unsortiert</div></div>
+            <span class="chev">›</span>
+          </button>`;
+      }
       if (visible.length) {
         html += `<button class="fy-banner" id="btn-fy">
             <div class="fy-banner-icon">▶</div>
@@ -842,7 +1197,7 @@
       }
       html += `<div class="grid">`;
       if (inbox.length) {
-        html += `<button class="tile inbox" data-col="${INBOX}"><div class="emoji">📥</div><div><div class="name">Inbox</div><div class="count">${inbox.length} unsortiert</div></div></button>`;
+        html += `<button class="tile inbox" data-col="${INBOX}"><div class="emoji">📥</div><div><div class="name">Unsortiert</div><div class="count">${inbox.length} ${inbox.length === 1 ? 'Beitrag' : 'Beiträge'}</div></div></button>`;
       }
       cols.forEach(c => {
         html += `<button class="tile" data-col="${esc(c.key)}"><div class="emoji">${esc(c.emoji)}</div><div><div class="name">${esc(c.name)}</div><div class="count">${c.count} ${c.count === 1 ? 'Reel' : 'Reels'}</div></div></button>`;
@@ -854,6 +1209,8 @@
       document.querySelectorAll('[data-col]').forEach(el => el.onclick = () => go('#/c/' + encodeURIComponent(el.dataset.col)));
       $('#btn-new-col').onclick = () => openNewCollectionSheet(key => { if (key) go('#/c/' + encodeURIComponent(key)); });
       const bfy = $('#btn-fy'); if (bfy) bfy.onclick = openFeed;
+      const bsort = $('#btn-sort-inbox'); if (bsort) bsort.onclick = openSort;
+      bindExportInputs();
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
     }
 
@@ -895,7 +1252,7 @@
         <div class="thumb">${showCollection ? esc(lbl.emoji) : '▶'}</div>
         <div class="rc-body">
           <div class="rc-top">
-            <span class="rc-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}${r.source === 'local' ? '<span class="badge-new">NEU</span>' : ''}</span>
+            <span class="rc-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}${r.source === 'local' && r.origin !== 'export' ? '<span class="badge-new">NEU</span>' : ''}</span>
             <span class="rc-date">${esc((r.orig || r.added || '').split(' ')[0])}</span>
           </div>
           ${r.note ? `<div class="rc-note">${esc(r.note)}</div>` : ''}
@@ -929,7 +1286,7 @@
       <button class="icon-btn" id="btn-back" aria-label="Zurück">←</button>
       <div class="title">
         <div class="main">${esc(lbl.emoji)} ${esc(lbl.name)}</div>
-        <div class="sub">${list.length} ${list.length === 1 ? 'Reel' : 'Reels'}${key === INBOX ? ' · unsortiert & geparkt' : (col && col.desc ? ' · ' + esc(col.desc) : '')}</div>
+        <div class="sub">${list.length} ${list.length === 1 ? 'Reel' : 'Reels'}${key === INBOX ? ' · noch keiner Collection zugeordnet' : (col && col.desc ? ' · ' + esc(col.desc) : '')}</div>
       </div>
       ${key !== INBOX ? '<button class="icon-btn" id="btn-edit-col" title="Collection bearbeiten" aria-label="Collection bearbeiten">✏️</button>' : ''}`;
     $('#btn-back').onclick = () => goBack();
@@ -1040,6 +1397,70 @@
   });
 
   // ---------------------------------------------------------------------------
+  // Instagram-Export laden (UI)
+  // ---------------------------------------------------------------------------
+  function exportHowToHtml() {
+    return `<ol>
+        <li>Instagram-App → Profil → Menü ☰ → <b>Kontencenter</b>.</li>
+        <li><b>Deine Informationen und Berechtigungen → Deine Informationen herunterladen</b>.</li>
+        <li><b>Informationen herunterladen</b> → dein Konto → <b>Einige deiner Informationen</b> → nur <b>Gespeichert</b> anhaken.</li>
+        <li><b>Auf Gerät herunterladen</b>, Format <b>HTML</b>, Zeitraum <b>Gesamter Zeitraum</b> → Datei erstellen.</li>
+        <li>Wenn Meta Bescheid gibt (meist nach Minuten bis Stunden): ZIP herunterladen, entpacken und die Datei <code>saved_posts.html</code> wählen – sie liegt im Ordner <code>your_instagram_activity/saved</code>.</li>
+      </ol>
+      <p class="hint" style="margin-top:6px">Die Menünamen können je nach App-Version leicht abweichen.</p>`;
+  }
+  function bindExportInputs() {
+    document.querySelectorAll('.js-export-file').forEach(input => {
+      input.onchange = e => {
+        const file = e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        toast('⏳ Lese Export …');
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const res = importInstagramExport(reader.result);
+            showImportResult(res);
+          } catch (err) {
+            toast('❌ ' + (err.message || 'Datei konnte nicht gelesen werden'));
+          }
+        };
+        reader.onerror = () => toast('❌ Datei konnte nicht gelesen werden');
+        reader.readAsText(file);
+      };
+    });
+  }
+  function showImportResult(res) {
+    $('#toast').classList.remove('show');
+    const hasCols = getCollections().length > 0;
+    const unsorted = reelsIn(INBOX).length;
+    openSheet(`
+      <h3>✅ Export geladen <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
+      <p style="color:#c3cad9; margin:0 0 12px">${res.total} Beiträge in der Datei · <b>${res.added} neu</b> in Unsortiert${res.updated ? ` · ${res.updated} waren schon da (Sortierung bleibt)` : ''}.</p>
+      ${!hasCols ? `<div class="notice info">Du hast noch keine Collections. Sollen deine Kanäle aus dem Reel Sorter angelegt werden?<br><span class="hint">${CHANNEL_PRESET.map(c => c[0] + ' ' + c[1]).join(' · ')}</span></div>
+        <button class="btn green block" id="imp-preset" style="margin-bottom:8px">Meine Kanäle anlegen</button>` : ''}
+      ${unsorted ? `<button class="btn primary block" id="imp-sort">🗂️ Jetzt sortieren (${unsorted})</button>` : ''}
+      <button class="btn block" id="imp-later" style="margin-top:8px">Später</button>`);
+    const pre = $('#imp-preset');
+    if (pre) pre.onclick = () => {
+      createPresetChannels();
+      pre.disabled = true;
+      pre.textContent = '✔︎ Kanäle angelegt';
+      toast('Kanäle angelegt');
+    };
+    const so = $('#imp-sort'); if (so) so.onclick = () => { closeSheet(); openSort(); };
+    $('#imp-later').onclick = () => { closeSheet(); go('#/'); render(); };
+    render();
+  }
+  function createPresetChannels() {
+    const existing = new Set(getCollections().map(c => c.key));
+    CHANNEL_PRESET.forEach(([emoji, name]) => {
+      if (!existing.has(looseKey(name))) db.local.collections.push({ name, emoji, createdAt: Date.now() });
+    });
+    saveDb();
+  }
+
+  // ---------------------------------------------------------------------------
   // For You: Karten-Stapel durch die eigenen gespeicherten Reels
   // hoch = nächstes · runter = vorheriges · rechts = einordnen · links = aussortieren
   // ---------------------------------------------------------------------------
@@ -1061,6 +1482,16 @@
     const valid = new Set([INBOX, ...cols.map(c => c.key)]);
     return (db.local.fyCols || []).filter(k => valid.has(k));
   }
+  // Sortier-Modus: nur Unsortiert, ältester Beitrag zuerst (wie im Reel Sorter)
+  function buildSortKeys() {
+    return reelsIn(INBOX).slice().sort((a, b) => a.sort - b.sort).map(r => r.key);
+  }
+  function openSort() {
+    const keys = buildSortKeys();
+    if (!keys.length) { toast('Unsortiert ist leer 🎉'); return; }
+    feed = { mode: 'sort', keys, idx: 0 };
+    go('#/fy');
+  }
   function buildFeedKeys() {
     const reels = getReels();
     const cols = getCollections(reels);
@@ -1071,7 +1502,7 @@
     return shuffled([...new Set(list.map(r => r.key))]);
   }
   function openFeed() {
-    feed = { keys: buildFeedKeys(), idx: 0 };
+    feed = { mode: 'feed', keys: buildFeedKeys(), idx: 0 };
     go('#/fy');
   }
   function stopFeedObserver() { abortCardDrag(); }   // beim Verlassen: laufende Geste beenden
@@ -1121,7 +1552,8 @@
   }
 
   function renderFeed() {
-    if (!feed) feed = { keys: buildFeedKeys(), idx: 0 };
+    if (!feed) feed = { mode: 'feed', keys: buildFeedKeys(), idx: 0 };
+    const sorting = feed.mode === 'sort';
     const reels = getReels();
     const cols = getCollections(reels);
     const byKey = new Set(reels.map(r => r.key));
@@ -1136,30 +1568,33 @@
     };
     const chips = chip('*', '✨ Alles', null)
       + cols.filter(c => c.count).map(c => chip(c.key, `${esc(c.emoji)} ${esc(c.name)}`, c.count)).join('')
-      + (inboxCount ? chip(INBOX, '📥 Inbox', inboxCount) : '');
+      + (inboxCount ? chip(INBOX, '📥 Unsortiert', inboxCount) : '');
 
     $('#viewer-root').innerHTML = `
       <div class="viewer fy" id="fy">
         <div class="topbar">
           <button class="icon-btn" id="fy-back" aria-label="Zurück">←</button>
-          <div class="title"><div class="main">For You</div><div class="sub" id="fy-sub"></div></div>
-          <button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>
+          <div class="title"><div class="main">${sorting ? '🗂️ Sortieren' : 'For You'}</div><div class="sub" id="fy-sub"></div></div>
+          ${sorting ? '' : '<button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>'}
         </div>
-        <div class="fy-chips" id="fy-chips">${chips}</div>
+        ${sorting
+          ? `<div class="fy-chips hint" style="align-items:center; font-size:12px">→ einordnen · ← Trash · ↑ überspringen${cols.length ? ' · Tasten ' + (cols.length >= 10 ? '1–9, 0' : (cols.length === 1 ? '1' : '1–' + cols.length)) + ' direkt' : ''}</div>`
+          : `<div class="fy-chips" id="fy-chips">${chips}</div>`}
         <div class="fy-stage" id="fy-stage">
           ${feed.keys.length ? `
             <article class="fy-card" id="fy-a"></article>
             <article class="fy-card" id="fy-b"></article>
-            <div class="fy-ind up" id="fy-ind-up">▲ NÄCHSTES</div>
+            <div class="fy-ind up" id="fy-ind-up">▲ ${sorting ? 'ÜBERSPRINGEN' : 'NÄCHSTES'}</div>
             <div class="fy-ind down" id="fy-ind-down">▼ ZURÜCK</div>
             <div class="fy-ind left" id="fy-ind-left">🗑️ AUSSORTIEREN</div>
             <div class="fy-ind right" id="fy-ind-right">🏷️ EINORDNEN</div>`
-          : `<div class="fy-empty"><div style="font-size:40px">🫙</div>In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.</div>`}
+          : `<div class="fy-empty"><div style="font-size:40px">${sorting ? '🎉' : '🫙'}</div>${sorting ? 'Alles sortiert!' : 'In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.'}</div>`}
         </div>
       </div>`;
 
     $('#fy-back').onclick = goBack;
-    $('#fy-shuffle').onclick = () => { feed = { keys: buildFeedKeys(), idx: 0 }; renderFeed(); toast('🔀 Neu gemischt'); };
+    const shuf = $('#fy-shuffle');
+    if (shuf) shuf.onclick = () => { feed = { mode: 'feed', keys: buildFeedKeys(), idx: 0 }; renderFeed(); toast('🔀 Neu gemischt'); };
     document.querySelectorAll('#fy-chips [data-fy]').forEach(el => el.onclick = () => {
       const key = el.dataset.fy;
       let next = feedSelection(cols);
@@ -1167,7 +1602,7 @@
       else next = next.includes(key) ? next.filter(k => k !== key) : [...next, key];
       db.local.fyCols = next;
       saveDb();
-      feed = { keys: buildFeedKeys(), idx: 0 };
+      feed = { mode: 'feed', keys: buildFeedKeys(), idx: 0 };
       renderFeed();
     });
 
@@ -1190,7 +1625,11 @@
     stage.addEventListener('lostpointercapture', () => { if (cardDrag) abortCardDrag(); });
     stage.addEventListener('wheel', onDeckWheel, { passive: true });
 
-    if (!db.local.fyHint2) {
+    if (sorting && !db.local.sortHint) {
+      db.local.sortHint = true;
+      saveDb();
+      toast('Rechts = einordnen · links = Trash · hoch = überspringen');
+    } else if (!sorting && !db.local.fyHint2) {
       db.local.fyHint2 = true;
       saveDb();
       toast('Hoch wischen = nächstes · rechts = einordnen · links = aussortieren');
@@ -1227,7 +1666,7 @@
     const target = i + dir;
     if (target < 0 || target >= feed.keys.length) {
       bounceCard(deck.cur);
-      toast(target < 0 ? 'Das ist das erste Reel' : 'Das war das letzte Reel 🎉');
+      toast(target < 0 ? 'Das ist das erste Reel' : (feed.mode === 'sort' ? 'Ende erreicht – übersprungene sind noch in Unsortiert' : 'Das war das letzte Reel 🎉'));
       return;
     }
     deck.busy = true;
@@ -1282,10 +1721,29 @@
   function deckCategorize() {
     if (!deck || deck.busy) return;
     const key = feed.keys[feed.idx];
-    openMoveSheet(key, () => {
-      if (feed.idx + 1 < feed.keys.length) deckGo(1, 'translateX(130%) rotate(14deg)');
-      else { const r = findReel(key); const info = deck.cur.querySelector('.fy-info'); if (r && info) info.innerHTML = feedInfoHtml(r, getCollections()); }
-    });
+    openMoveSheet(key, () => afterAssign(key), true);
+  }
+  // Nach dem Einordnen weiter zur nächsten Karte
+  function afterAssign(key) {
+    if (feed.idx + 1 < feed.keys.length) deckGo(1, 'translateX(130%) rotate(14deg)');
+    else {
+      const r = findReel(key);
+      const info = deck.cur.querySelector('.fy-info');
+      if (r && info) info.innerHTML = feedInfoHtml(r, getCollections());
+      if (feed.mode === 'sort') setTimeout(() => toast(reelsIn(INBOX).length ? 'Ende erreicht – übersprungene sind noch in Unsortiert' : 'Alles sortiert 🎉'), 900);
+    }
+  }
+  // Zahlentaste 1–9, 0 → direkt in die Collection an dieser Stelle
+  function deckAssignByNumber(digit) {
+    if (!deck || deck.busy) return;
+    const cols = getCollections();
+    const idx = digit === '0' ? 9 : Number(digit) - 1;
+    const col = cols[idx];
+    if (!col) { toast(`Keine Collection auf Taste ${digit}`); return; }
+    const key = feed.keys[feed.idx];
+    setReelCollection(key, col.key);
+    toast(`${col.emoji} ${col.name}`);
+    afterAssign(key);
   }
   // Links: aussortieren (Trash) – mit Rückgängig
   function deckTrash() {
@@ -1374,7 +1832,9 @@
     if (!sub || !feed) return;
     const cols = getCollections();
     const sel = feedSelection(cols);
-    const what = sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles';
+    const what = feed.mode === 'sort'
+      ? `noch ${reelsIn(INBOX).length} unsortiert`
+      : (sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles');
     sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
   }
   window.addEventListener('keydown', e => {
@@ -1383,6 +1843,14 @@
     if (['ArrowUp', 'PageUp', 'k'].includes(e.key)) { e.preventDefault(); deckGo(-1); }
     if (e.key === 'ArrowRight') { e.preventDefault(); deckCategorize(); }
     if (e.key === 'ArrowLeft') { e.preventDefault(); deckTrash(); }
+    if (/^[0-9]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); deckAssignByNumber(e.key); }
+  });
+  // Zahlentasten auch im geöffneten Einordnen-Fenster
+  window.addEventListener('keydown', e => {
+    if (!/^[0-9]$/.test(e.key) || !$('#sheet').classList.contains('open') || !$('#move-chips')) return;
+    if (['INPUT', 'TEXTAREA'].includes(document.activeElement && document.activeElement.tagName)) return;
+    const chipEl = $(`#move-chips [data-num="${e.key}"]`);
+    if (chipEl) { e.preventDefault(); chipEl.click(); }
   });
 
   // ---------------------------------------------------------------------------
@@ -1414,10 +1882,13 @@
     $('#cf-yes').onclick = () => { closeSheet(); onYes(); };
   }
 
-  function collectionChipsHtml(selected, cols, withInbox) {
+  function collectionChipsHtml(selected, cols, withInbox, numbered) {
     let html = '';
-    if (withInbox) html += `<button class="chip ${selected === INBOX ? 'active' : ''}" data-chip="${INBOX}">📥 Inbox</button>`;
-    cols.forEach(c => { html += `<button class="chip ${selected === c.key ? 'active' : ''}" data-chip="${esc(c.key)}">${esc(c.emoji)} ${esc(c.name)}</button>`; });
+    if (withInbox) html += `<button class="chip ${selected === INBOX ? 'active' : ''}" data-chip="${INBOX}">📥 Unsortiert</button>`;
+    cols.forEach((c, i) => {
+      const num = numbered && i < 10 ? String((i + 1) % 10) : '';
+      html += `<button class="chip ${selected === c.key ? 'active' : ''}" data-chip="${esc(c.key)}"${num ? ` data-num="${num}"` : ''}>${esc(c.emoji)} ${esc(c.name)}${num ? ` <span class="num">${num}</span>` : ''}</button>`;
+    });
     html += `<button class="chip add" data-chip-new>＋ Neue Collection</button>`;
     return html;
   }
@@ -1476,13 +1947,13 @@
     draw(prefillUrl || '', prefillCreator || '', '');
   }
 
-  function openMoveSheet(reelKey, after) {
+  function openMoveSheet(reelKey, after, numbered) {
     const r = findReel(reelKey);
     if (!r) return;
     const cols = getCollections();
     openSheet(`
       <h3>Verschieben nach … <button class="icon-btn" data-close aria-label="Schließen">✕</button></h3>
-      <div class="chips" id="move-chips">${collectionChipsHtml(r.collection, cols, true)}</div>
+      <div class="chips" id="move-chips">${collectionChipsHtml(r.collection, cols, true, numbered)}</div>
       ${r.source === 'sheet' ? '<p class="hint">Reels aus dem Sheet: Die Änderung gilt in der App. Fürs Sheet findest du sie unter ⚙️ → „Änderungen fürs Sheet“.</p>' : ''}`);
     const pick = key => {
       setReelCollection(reelKey, key);
@@ -1492,7 +1963,7 @@
       if (after) after();
     };
     document.querySelectorAll('#move-chips [data-chip]').forEach(el => el.onclick = () => pick(el.dataset.chip));
-    $('#move-chips [data-chip-new]').onclick = () => openNewCollectionSheet(key => { if (key) pick(key); else openMoveSheet(reelKey, after); });
+    $('#move-chips [data-chip-new]').onclick = () => openNewCollectionSheet(key => { if (key) pick(key); else openMoveSheet(reelKey, after, numbered); });
   }
 
   function openNewCollectionSheet(done) {
@@ -1566,14 +2037,14 @@
     const maxNr = db.sheet.reels.reduce((m, r) => Math.max(m, r.nr || 0), 0);
     return db.local.reels
       .filter(r => !inSheet.has(r.key))
-      .sort((a, b) => a.addedAt - b.addedAt)
+      .sort((a, b) => ((a.savedAt || a.addedAt) - (b.savedAt || b.addedAt)))
       .map((r, i) => {
         const col = cols.find(c => c.key === r.collection);
         const isTrash = r.collection === TRASH;
         return [
-          `Beitrag ${maxNr + i + 1}`,
-          fmtDate(r.addedAt),
-          fmtDateTime(r.addedAt),
+          `Beitrag ${r.nr || (maxNr + i + 1)}`,
+          r.sortedAt ? fmtDate(r.sortedAt) : (r.origin === 'export' ? '' : fmtDate(r.addedAt)),
+          r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
           r.url,
           r.creator ? '@' + r.creator : '',
           isTrash ? 'Trash' : (col ? col.sheetName : 'Offen'),
@@ -1642,7 +2113,16 @@
 
     $('#view').innerHTML = `
       ${IS_PREVIEW ? `<div class="notice info">👀 <b>Vorschau-Modus.</b> Hier kann die App dein Sheet nicht direkt abrufen und Instagram nicht einbetten – füge die Zeilen unten ein. Alles andere funktioniert wie in der echten App.</div>` : ''}
-      ${IS_PREVIEW ? pasteCard : urlCard + pasteCard}
+      <div class="card">
+        <h2>📥 Instagram-Export</h2>
+        <p>Lade <code>saved_posts.html</code> (oder die JSON-Variante) aus deinem Instagram-Datenexport. Neue Beiträge landen in <b>Unsortiert</b>, bereits sortierte bleiben, wie sie sind – du kannst also jederzeit einen neueren Export nachladen.</p>
+        <label class="btn primary block">📥 Export-Datei wählen<input type="file" class="js-export-file" accept=".html,.htm,.json,text/html,application/json" hidden></label>
+        <details style="margin-top:8px"><summary>Wie bekomme ich die Datei?</summary>${exportHowToHtml()}</details>
+      </div>
+      <details class="card" style="padding-bottom:6px">
+        <summary style="font-size:15px; font-weight:600; color:var(--text)">📊 Optional: Google Sheet</summary>
+        <div style="margin-top:10px">${IS_PREVIEW ? pasteCard : urlCard + pasteCard}</div>
+      </details>
 
       <div class="card">
         <h2>➕ Neue Reels fürs Sheet</h2>
@@ -1673,6 +2153,7 @@
         <button class="btn danger block" id="set-reset" style="margin-top:6px">Alle App-Daten löschen</button>
       </div>`;
 
+    bindExportInputs();
     const saveBtn = $('#set-save');
     if (saveBtn) saveBtn.onclick = () => {
       db.settings.dbUrl = $('#set-db').value.trim();

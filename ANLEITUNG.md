@@ -3,8 +3,9 @@
 Reel Vault ist deine eigene App für gespeicherte Instagram-Reels. Sie hat eigene Collections, eine schnelle Suche, und du kannst die Reels nacheinander ansehen.
 
 **Woher die Reels kommen:**
-1. **Google Sheet (live):** alle Reels aus deiner Reels-Datenbank. Die App lädt sie bei jedem Öffnen neu.
+1. **Instagram-Export (`saved_posts.html`):** alle deine gespeicherten Beiträge auf einmal. Sie landen in **Unsortiert**, und du sortierst sie in der App.
 2. **„Teilen“ aus Instagram:** Neue Reels schickst du direkt in die App.
+3. **Optional: Google Sheet** mit deiner Reels-Datenbank.
 
 ---
 
@@ -36,7 +37,31 @@ Eine PWA braucht eine echte `https://`-Adresse. Erst dann lässt sie sich instal
 
 ---
 
-## Schritt 2: Google Sheet verbinden
+## Schritt 2: Instagram-Export laden & sortieren
+
+**Datei bei Meta anfordern** (einmalig, dauert meist Minuten bis wenige Stunden):
+1. Instagram-App → Profil → Menü ☰ → **Kontencenter**.
+2. **Deine Informationen und Berechtigungen → Deine Informationen herunterladen**.
+3. **Informationen herunterladen** → dein Konto → **Einige deiner Informationen** → nur **Gespeichert** anhaken.
+4. **Auf Gerät herunterladen**, Format **HTML**, Zeitraum **Gesamter Zeitraum** → **Datei erstellen**.
+5. Wenn Meta Bescheid gibt: ZIP herunterladen und entpacken. Die Datei heißt `saved_posts.html` und liegt im Ordner `your_instagram_activity/saved`.
+
+Die Menünamen können je nach App-Version leicht abweichen.
+
+**In Reel Vault laden:** Auf der Startseite (beim ersten Mal) oder unter ⚙️ → **Instagram-Export** die Datei wählen. Alle Beiträge kommen in **📥 Unsortiert**. Hast du noch keine Collections, bietet dir die App an, deine Kanäle (AS_Cooking … AS_ThinkAboutThat) anzulegen.
+
+**Sortieren:** Auf der Startseite **🗂️ Sortieren** tippen. Die unsortierten Beiträge kommen als Karten, vom ältesten zum neuesten:
+- **rechts wischen:** einordnen (Collection wählen; am PC auch per Zahl)
+- **links wischen:** Trash
+- **hoch wischen:** überspringen (bleibt in Unsortiert)
+- **runter wischen:** zurück
+- **Am PC:** Zahlentasten **1–9, 0** ordnen direkt in die Collection an dieser Stelle ein.
+
+**Später einen neueren Export laden?** Einfach wieder die Datei wählen. Nur neue Beiträge kommen in Unsortiert, alles bereits Sortierte bleibt, wie es ist.
+
+---
+
+## Optional: Google Sheet verbinden
 
 1. Google Sheet am PC öffnen → **Datei → Freigeben → Im Web veröffentlichen**.
 2. Statt „Gesamtes Dokument“ das Blatt **Reels-Datenbank** wählen, rechts das Format **Kommagetrennte Werte (.csv)**.
@@ -73,7 +98,7 @@ Ohne Teilen geht es auch: in der App auf **＋** tippen und den Link einfügen.
 
 ---
 
-## Schritt 5: Neue Reels ins Sheet übertragen
+## Optional: Reels ins Sheet übertragen
 
 Neu geteilte Reels liegen zuerst nur in der App (Kennzeichen **NEU**). So kommen sie ins Sheet:
 

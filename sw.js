@@ -1,7 +1,7 @@
 // Reel Vault – Service Worker
 // Sorgt dafür, dass die App auch ohne Netz startet (die Reels selbst brauchen natürlich Internet).
 // Bei Änderungen an der App die Versionsnummer erhöhen, damit Handys die neue Version laden.
-const CACHE = 'reel-vault-v5';
+const CACHE = 'reel-vault-v6';
 const ASSETS = [
   './',
   './index.html',
