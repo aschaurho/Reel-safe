@@ -287,6 +287,12 @@
       .input, textarea.input, .search input { font-size: 16px; }
       textarea.paste-box { font-size: 16px; }
     }
+    .gs-steps { padding-left: 18px; margin: 6px 0 10px; font-size: 13px; color: #c3cad9; }
+    .gs-steps li { margin-bottom: 6px; }
+    .gs-steps .btn.small { height: 30px; padding: 0 10px; font-size: 12px; vertical-align: middle; }
+    .gs-code { white-space: pre; overflow: auto; max-height: 240px; font-size: 11px; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+    .check-row { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #c3cad9; margin-top: 10px; }
+    .check-row input { width: 18px; height: 18px; accent-color: var(--accent); }
     .ig-path { font-size: 13px; color: #c3cad9; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-top: 8px; line-height: 1.6; }
     .ios-install { display: flex; gap: 10px; align-items: flex-start; }
     .ios-install .share-ico { display: inline-flex; width: 22px; height: 22px; border: 1.5px solid currentColor; border-radius: 5px; align-items: center; justify-content: center; font-size: 12px; vertical-align: -5px; margin: 0 2px; }
@@ -348,7 +354,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.4';
+  const APP_VERSION = '2.5';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -384,7 +390,7 @@
   // ---------------------------------------------------------------------------
   function defaultDb() {
     return {
-      settings: { dbUrl: '', catUrl: '' },
+      settings: { dbUrl: '', catUrl: '', gsUrl: '', gsKey: '', gsAuto: true, gsOpen: false },
       sheet: { reels: [], categories: [], fetchedAt: 0, error: '' },
       local: {
         reels: [],        // neu gespeicherte Reels {key, url, collection, creator, note, addedAt}
@@ -1704,7 +1710,11 @@
     const [name, ...rest] = h.split('/');
     return { name: name || 'home', arg: decodeURIComponent(rest.join('/') || '') };
   }
-  function onRouteChange() { listLimit = PAGE_SIZE; closeSheet(); render(); window.scrollTo(0, 0); }
+  let prevRouteName = '';
+  function onRouteChange() {
+    const now = route().name;
+    if (prevRouteName === 'fy' && now !== 'fy') setTimeout(gsAutoSync, 800);
+    prevRouteName = now; listLimit = PAGE_SIZE; closeSheet(); render(); window.scrollTo(0, 0); }
   function go(hash) {
     if (IS_PREVIEW) { if (currentHash() !== hash) memStack.push(hash); onRouteChange(); return; }
     if (location.hash !== hash) location.hash = hash; else render();
@@ -1811,6 +1821,10 @@
       }
       const inbox = reelsIn(INBOX, reels, cols);
       if (reels.length) html += pasteBarHtml();
+      if (gsConnected() && !IS_PREVIEW) {
+        const pend = gsItems(db.settings.gsOpen).length;
+        if (pend) html += `<button class="trial-bar" id="btn-gs-write">📤 ${pend} ${pend === 1 ? 'Änderung' : 'Änderungen'} noch nicht im Sheet · jetzt schreiben ›</button>`;
+      }
       if (inbox.length) {
         html += `<button class="fy-banner sort" id="btn-sort-inbox">
             <div class="fy-banner-icon">🗂️</div>
@@ -1842,6 +1856,7 @@
       const bsort = $('#btn-sort-inbox'); if (bsort) bsort.onclick = openSort;
       const btr = $('#btn-trial'); if (btr) btr.onclick = () => go('#/pro');
       const bpl = $('#btn-paste-link'); if (bpl) bpl.onclick = () => addFromClipboard(false);
+      const bgw = $('#btn-gs-write'); if (bgw) bgw.onclick = () => gsWrite(false);
       bindExportInputs();
       bindSheetInputs();
       const bc = $('#btn-connect'); if (bc) bc.onclick = () => go('#/settings');
@@ -2892,6 +2907,313 @@
     });
     saveDb();
   }
+  // ---------------------------------------------------------------------------
+  // Direkte Verbindung zum eigenen Google Sheet (Apps Script im Sheet, privat – keine Freigabe nötig)
+  // ---------------------------------------------------------------------------
+  const GS_SCRIPT = String.raw`// ReelSafe ↔ Google Sheet
+// Einfügen in deinem Sheet unter: Erweiterungen → Apps Script. Dann als Web-App bereitstellen
+// (Ausführen als: Ich · Zugriff: Jeder). Nur wer die Web-App-Adresse UND den Schlüssel unten kennt,
+// kann lesen oder schreiben – der Schlüssel steht nur hier und in deiner ReelSafe-App.
+var KEY = '__KEY__';
+var IG = /instagram\.com\/(?:[A-Za-z0-9_.]+\/)?(?:reels?|p|tv)\/([A-Za-z0-9_-]+)/i;
+var ORDER = ['nr', 'added', 'orig', 'url', 'creator', 'category', 'note', 'status', 'implemented'];
+
+function doGet(e) {
+  if (!e || !e.parameter || e.parameter.key !== KEY) return out_({ error: 'Falscher Schlüssel' });
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var tabs = ss.getSheets().map(function (sh) {
+    return { name: sh.getName(), values: sh.getDataRange().getDisplayValues() };
+  });
+  return out_({ ok: true, name: ss.getName(), tabs: tabs });
+}
+
+function doPost(e) {
+  var body;
+  try { body = JSON.parse(e.postData.contents); } catch (err) { return out_({ error: 'Ungültige Daten' }); }
+  if (!body || body.key !== KEY) return out_({ error: 'Falscher Schlüssel' });
+  var lock = LockService.getDocumentLock();
+  lock.waitLock(30000);
+  try { return out_(write_(body.items || [])); }
+  catch (err) { return out_({ error: String(err && err.message || err) }); }
+  finally { lock.releaseLock(); }
+}
+
+function out_(o) {
+  return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
+}
+function norm_(s) {
+  return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]/g, '');
+}
+function field_(h) {
+  var k = norm_(h);
+  if (k.indexOf('url') >= 0 || k.indexOf('link') >= 0) return 'url';
+  if (k.indexOf('hinzugef') >= 0) return 'added';
+  if (k.indexOf('original') >= 0 || k.indexOf('timestamp') >= 0) return 'orig';
+  if (k.indexOf('ersteller') >= 0 || k.indexOf('account') >= 0) return 'creator';
+  if (k.indexOf('kategorie') >= 0) return 'category';
+  if (k.indexOf('notiz') >= 0 || k.indexOf('hebel') >= 0) return 'note';
+  if (k.indexOf('status') >= 0) return 'status';
+  if (k.indexOf('umgesetzt') >= 0) return 'implemented';
+  if (k.indexOf('beitrag') >= 0 || k === 'nr') return 'nr';
+  return null;
+}
+function colLetter_(n) {
+  var s = '';
+  for (n = n + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+function hasIg_(row) { return row.some(function (c) { return IG.test(c); }); }
+
+// Tabellenblatt mit der Reels-Datenbank finden
+function findSheet_(ss) {
+  var sheets = ss.getSheets(), i;
+  for (i = 0; i < sheets.length; i++) if (/reels.?datenbank/i.test(sheets[i].getName())) return sheets[i];
+  for (i = 0; i < sheets.length; i++) {
+    var n = Math.min(60, sheets[i].getLastRow());
+    if (n > 0 && sheets[i].getRange(1, 1, n, Math.max(1, sheets[i].getLastColumn())).getDisplayValues().some(hasIg_)) return sheets[i];
+  }
+  return sheets[0];
+}
+
+function write_(items) {
+  var sh = findSheet_(SpreadsheetApp.getActiveSpreadsheet());
+  var lastRow = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 9);
+  var vals = lastRow ? sh.getRange(1, 1, lastRow, lastCol).getDisplayValues() : [];
+  // Spalten über die Kopfzeile – sonst relativ zur Reel-URL (Standard A–I)
+  var col = null, headRow = -1, i, j;
+  for (i = 0; i < Math.min(vals.length, 5) && !col; i++) {
+    var m = vals[i].map(field_);
+    if (m.indexOf('url') >= 0 && m.indexOf('category') >= 0 && !hasIg_(vals[i])) {
+      col = {};
+      m.forEach(function (f, k) { if (f && col[f] === undefined) col[f] = k; });
+      headRow = i;
+    }
+  }
+  if (!col) {
+    var u = 3;
+    for (i = 0; i < vals.length; i++) {
+      for (j = 0; j < vals[i].length; j++) if (IG.test(vals[i][j])) { u = j; break; }
+      if (j < vals[i].length) break;
+    }
+    col = {};
+    ORDER.forEach(function (f, k) { if (u - 3 + k >= 0) col[f] = u - 3 + k; });
+  }
+  // Vorhandene Zeilen nach Kurzcode; letzte Zeile mit Inhalt (vorbereitete Kontrollkästchen zählen nicht)
+  var idx = {}, lastData = headRow;
+  for (i = headRow + 1; i < vals.length; i++) {
+    var mm = String(vals[i][col.url] || '').match(IG);
+    if (mm && idx[mm[1]] === undefined) idx[mm[1]] = i;
+    for (var f in col) if (f !== 'implemented' && String(vals[i][col[f]] || '').trim() !== '') { lastData = i; break; }
+  }
+  // 1) Bestehende Zeilen: nur Kategorie, Status, Datum – Zelle für Zelle (Formeln & Häkchen bleiben)
+  var updated = 0, groups = {};
+  items.forEach(function (it) {
+    var r = idx[it.key];
+    if (r === undefined || !it.update) return;
+    var touched = false;
+    ['category', 'status', 'added'].forEach(function (f) {
+      if (col[f] === undefined || it[f] === undefined || it[f] === '') return;
+      if (String(vals[r][col[f]]) === String(it[f])) return;
+      var key = f + '|' + it[f];
+      (groups[key] = groups[key] || { value: it[f], cells: [] }).cells.push(colLetter_(col[f]) + (r + 1));
+      touched = true;
+    });
+    if (touched) updated++;
+  });
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k];
+    for (var s = 0; s < g.cells.length; s += 500) sh.getRangeList(g.cells.slice(s, s + 500)).setValue(g.value);
+  });
+  // 2) Neue Zeilen unten anhängen (Spalte für Spalte, „Im Kanal umgesetzt“ bleibt frei)
+  var fresh = items.filter(function (it) { return idx[it.key] === undefined && it.row; });
+  var seen = {};
+  fresh = fresh.filter(function (it) { if (seen[it.key]) return false; seen[it.key] = 1; return true; });
+  if (fresh.length) {
+    var start = lastData + 2;
+    ORDER.forEach(function (f, k) {
+      if (f === 'implemented' || col[f] === undefined) return;
+      sh.getRange(start, col[f] + 1, fresh.length, 1).setValues(fresh.map(function (it) { return [it.row[k]]; }));
+    });
+    if (col.implemented !== undefined && start > headRow + 2) {
+      var rule = sh.getRange(start - 1, col.implemented + 1).getDataValidation();
+      if (rule && rule.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.CHECKBOX) {
+        sh.getRange(start, col.implemented + 1, fresh.length, 1).insertCheckboxes();
+      }
+    }
+  }
+  return { ok: true, sheet: sh.getName(), updated: updated, appended: fresh.length };
+}
+`;
+  function gsKey() {
+    if (!db.settings.gsKey) {
+      const a = new Uint8Array(18);
+      crypto.getRandomValues(a);
+      db.settings.gsKey = Array.from(a, b => 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 56]).join('');
+      saveDb();
+    }
+    return db.settings.gsKey;
+  }
+  function gsScriptText() { return GS_SCRIPT.replace('__KEY__', gsKey()); }
+  // Eingabe: Web-App-Adresse (…/exec) oder Verbindungs-Code (…/exec#k=SCHLÜSSEL) vom anderen Gerät
+  function parseGsInput(text) {
+    const m = String(text || '').trim().match(/https:\/\/script\.google(?:usercontent)?\.com\/[^\s#]*?\/exec(?:#k=([A-Za-z0-9]+))?/);
+    return m ? { url: m[0].replace(/#.*$/, ''), key: m[1] || '' } : null;
+  }
+  function gsConnected() { return !!(db.settings.gsUrl && db.settings.gsKey); }
+  function gsShareCode() { return db.settings.gsUrl + '#k=' + db.settings.gsKey; }
+  const GS_HELP = 'Prüfe die Bereitstellung: Web-App · Ausführen als „Ich“ · Zugriff „Jeder“ – und dass das Script aus dieser App kopiert wurde (Schlüssel).';
+  async function gsCall(method, payload) {
+    if (IS_PREVIEW) throw new Error('In der Vorschau nicht möglich – in der installierten App klappt es.');
+    if (!navigator.onLine) throw new Error('Keine Internetverbindung.');
+    let res;
+    try {
+      res = method === 'GET'
+        ? await fetch(db.settings.gsUrl + '?key=' + encodeURIComponent(db.settings.gsKey) + '&t=' + Date.now(), { cache: 'no-store' })
+        : await fetch(db.settings.gsUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: db.settings.gsKey, ...payload }) });
+    } catch (_) { throw new Error('Google Sheet nicht erreichbar. ' + GS_HELP); }
+    let data;
+    try { data = await res.json(); } catch (_) { throw new Error('Unerwartete Antwort vom Sheet. ' + GS_HELP); }
+    if (data && data.error) throw new Error(data.error === 'Falscher Schlüssel' ? 'Der Schlüssel passt nicht. Kopiere das Script erneut aus dieser App ins Sheet (bzw. nutze den Verbindungs-Code des anderen Geräts) und stelle es neu bereit.' : 'Sheet: ' + data.error);
+    return data;
+  }
+  // Lesen: ganzes Sheet (alle Blätter) → Sortierstand übernehmen
+  async function gsImport() {
+    const data = await gsCall('GET');
+    const rows = (data.tabs || []).flatMap(t => [...(t.values || []), []]);
+    const res = importSheetRows(rows);
+    db.settings.gsLastRead = Date.now();
+    saveDb();
+    return res;
+  }
+  // Was ins Sheet muss: neue Zeilen + in der App geänderte Kategorien
+  function gsItems(includeOpen) {
+    const cols = getCollections();
+    const status = c => c === TRASH ? 'Ausgemustert' : c === INBOX ? 'Offen' : 'Sortiert';
+    let maxNr = 0;
+    db.local.reels.forEach(r => { if (r.nr > maxNr) maxNr = r.nr; });
+    db.sheet.reels.forEach(r => { if (r.nr > maxNr) maxNr = r.nr; });
+    const items = [];
+    db.local.reels
+      .filter(r => r.inSheet ? collectionKeyFromSheet(r.sheetCat) !== r.collection : (r.collection !== INBOX || includeOpen))
+      .sort((a, b) => ((a.nr || 1e9) - (b.nr || 1e9)) || ((a.savedAt || a.addedAt) - (b.savedAt || b.addedAt)))
+      .forEach(r => {
+        const category = sheetNameFor(r.collection, cols);
+        const added = r.sortedAt ? fmtDate(r.sortedAt) : '';
+        items.push({
+          key: r.key, update: !!r.inSheet, category, status: status(r.collection), added,
+          row: [
+            `Beitrag ${r.nr || ++maxNr}`,
+            added || (r.origin === 'export' ? '' : fmtDate(r.addedAt)),
+            r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
+            r.url, r.creator ? '@' + r.creator : '', category,
+            r.collection === TRASH ? '–' : (r.note || '–'), status(r.collection), ''
+          ].map(sanitizeCell)
+        });
+      });
+    // Live-Sheet-Modus: verschobene Reels aus dem Sheet
+    db.sheet.reels.forEach(r => {
+      const to = db.local.overrides[r.key];
+      if (!to || to === collectionKeyFromSheet(r.category)) return;
+      items.push({ key: r.key, update: true, category: sheetNameFor(to, cols), status: status(to), added: fmtDate(Date.now()) });
+    });
+    return items;
+  }
+  let gsBusy = false;
+  async function gsWrite(silent) {
+    if (gsBusy) return null;
+    const items = gsItems(db.settings.gsOpen);
+    if (!items.length) { if (!silent) toast('Alles schon im Sheet 👍'); return { updated: 0, appended: 0 }; }
+    gsBusy = true;
+    if (!silent) toast(`⏳ Schreibe ${items.length} ${items.length === 1 ? 'Eintrag' : 'Einträge'} ins Sheet …`);
+    try {
+      const res = await gsCall('POST', { items });
+      // Als „im Sheet“ merken
+      const byKey = new Map(items.map(it => [it.key, it]));
+      db.local.reels.forEach(r => { const it = byKey.get(r.key); if (it) { r.inSheet = true; r.sheetCat = it.category; } });
+      db.sheet.reels.forEach(r => { const it = byKey.get(r.key); if (it) { r.category = it.category; delete db.local.overrides[r.key]; } });
+      db.settings.gsLastWrite = Date.now();
+      saveDb();
+      const msg = `✅ Sheet aktualisiert: ${res.appended || 0} neu, ${res.updated || 0} geändert`;
+      if (!silent) toast(msg); else if ((res.appended || 0) + (res.updated || 0)) toast(msg);
+      if (['home', 'settings'].includes(route().name) && !$('#sheet').classList.contains('open')) render();
+      return res;
+    } catch (err) {
+      if (!silent) toast('❌ ' + err.message); else console.warn('Sheet-Abgleich:', err.message);
+      return null;
+    } finally {
+      gsBusy = false;
+    }
+  }
+  // Automatisch abgleichen (nach dem Sortieren, beim Start)
+  function gsAutoSync() {
+    if (!gsConnected() || !db.settings.gsAuto || IS_PREVIEW || !navigator.onLine) return;
+    if (gsItems(db.settings.gsOpen).length) gsWrite(true);
+  }
+  function gsCardHtml() {
+    if (IS_PREVIEW) return `<div class="card"><h2>🔗 Google Sheet verbinden</h2><p class="hint">In der Vorschau nicht verfügbar – in der installierten App kannst du dein Sheet direkt verbinden (lesen &amp; schreiben).</p></div>`;
+    if (!gsConnected()) {
+      return `<div class="card">
+        <h2>🔗 Google Sheet verbinden <span class="hint">(lesen &amp; schreiben)</span></h2>
+        <p>Dein Sheet bleibt <b>privat</b>: Ein kleines Script in deinem Sheet gibt nur dieser App Zugriff. Danach lädst du den Sortierstand mit einem Tipp und ReelSafe trägt deinen Fortschritt selbst ins Sheet ein. Einrichten am besten <b>am PC</b> (einmalig, ca. 3 Min.).</p>
+        <ol class="gs-steps">
+          <li>Dein Google Sheet öffnen → <b>Erweiterungen → Apps Script</b>.</li>
+          <li>Alles im Editor löschen, dann <button class="btn small" id="gs-copy" type="button">📋 Script kopieren</button> und dort einfügen → <b>Speichern</b> 💾.</li>
+          <li><b>Bereitstellen → Neue Bereitstellung</b> → Zahnrad „Typ auswählen“ → <b>Web-App</b>. Ausführen als: <b>Ich</b> · Zugriff: <b>Jeder</b> → <b>Bereitstellen</b>.</li>
+          <li><b>Zugriff autorisieren</b> → dein Konto → „Erweitert“ → „Zu … wechseln (unsicher)“ → <b>Zulassen</b>. <span class="hint">Google warnt, weil das Script von dir selbst stammt und nicht von Google geprüft wurde.</span></li>
+          <li>Die <b>Web-App-URL</b> (endet auf <code>/exec</code>) kopieren und hier einfügen:</li>
+        </ol>
+        <span style="display:flex; gap:8px"><input class="input" id="gs-url" type="url" inputmode="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" style="flex:1"><button class="btn primary" id="gs-connect" type="button">Verbinden</button></span>
+        <p class="hint" style="margin-top:8px">Am zweiten Gerät (z. B. Handy): statt der URL den <b>Verbindungs-Code</b> einfügen, den dir das erste Gerät nach dem Verbinden anzeigt.</p>
+        <details><summary>Script anzeigen</summary><pre class="gs-code">${esc(gsScriptText())}</pre></details>
+      </div>`;
+    }
+    const pending = gsItems(db.settings.gsOpen);
+    const nNew = pending.filter(it => it.row && !it.update).length, nChg = pending.length - nNew;
+    return `<div class="card">
+        <h2>🔗 Google Sheet verbunden ✔︎</h2>
+        <p>${db.settings.gsLastWrite ? `Zuletzt ins Sheet geschrieben: ${timeAgo(db.settings.gsLastWrite)}.` : 'Noch nichts ins Sheet geschrieben.'}${db.settings.gsLastRead ? ` Zuletzt geladen: ${timeAgo(db.settings.gsLastRead)}.` : ''}</p>
+        <button class="btn green block" id="gs-write" type="button">📤 Fortschritt ins Sheet schreiben${pending.length ? ` (${nNew ? nNew + ' neu' : ''}${nNew && nChg ? ', ' : ''}${nChg ? nChg + ' geändert' : ''})` : ''}</button>
+        <button class="btn block" id="gs-read" type="button" style="margin-top:8px">📥 Sortierstand aus dem Sheet laden</button>
+        <label class="check-row"><input type="checkbox" id="gs-auto" ${db.settings.gsAuto ? 'checked' : ''}> Automatisch ins Sheet schreiben (nach dem Sortieren und beim Start)</label>
+        <label class="check-row"><input type="checkbox" id="gs-open" ${db.settings.gsOpen ? 'checked' : ''}> Auch Unsortiertes als „Offen“ eintragen</label>
+        <details style="margin-top:6px"><summary>Anderes Gerät verbinden / Trennen</summary>
+          <p class="hint" style="margin:6px 0">Diesen Verbindungs-Code am anderen Gerät unter „Google Sheet verbinden“ einfügen:</p>
+          <button class="btn small block" id="gs-share" type="button">🔗 Verbindungs-Code kopieren</button>
+          <button class="btn small danger block" id="gs-off" type="button" style="margin-top:8px">Verbindung trennen</button>
+        </details>
+      </div>`;
+  }
+  function bindGsCard() {
+    const cp = $('#gs-copy'); if (cp) cp.onclick = () => copyText(gsScriptText(), '📋 Script kopiert – im Apps-Script-Editor einfügen');
+    const cn = $('#gs-connect');
+    if (cn) cn.onclick = async () => {
+      const g = parseGsInput($('#gs-url').value);
+      if (!g) { toast('Bitte die Web-App-URL einfügen (https://script.google.com/…/exec)'); return; }
+      const prev = { url: db.settings.gsUrl, key: db.settings.gsKey };
+      db.settings.gsUrl = g.url;
+      if (g.key) db.settings.gsKey = g.key; else gsKey();
+      toast('⏳ Verbinde mit dem Sheet …');
+      try {
+        const res = await gsImport();
+        saveDb();
+        showSheetResult(res);
+        toast('✅ Sheet verbunden');
+      } catch (err) {
+        db.settings.gsUrl = prev.url; if (g.key) db.settings.gsKey = prev.key || db.settings.gsKey;
+        saveDb();
+        toast('❌ ' + err.message);
+      }
+    };
+    const w = $('#gs-write'); if (w) w.onclick = () => gsWrite(false);
+    const r = $('#gs-read');
+    if (r) r.onclick = async () => { toast('⏳ Lade Sheet …'); try { showSheetResult(await gsImport()); } catch (err) { toast('❌ ' + err.message); } };
+    const au = $('#gs-auto'); if (au) au.onchange = () => { db.settings.gsAuto = au.checked; saveDb(); };
+    const op = $('#gs-open'); if (op) op.onchange = () => { db.settings.gsOpen = op.checked; saveDb(); render(); };
+    const sc = $('#gs-share'); if (sc) sc.onclick = () => copyText(gsShareCode(), '🔗 Verbindungs-Code kopiert – nur dir selbst schicken');
+    const off = $('#gs-off');
+    if (off) off.onclick = () => askConfirm('Verbindung zum Google Sheet trennen? Dein Sheet und deine Daten bleiben unverändert.', 'Trennen', () => { db.settings.gsUrl = ''; saveDb(); render(); });
+  }
+
   function changesForSheet() {
     const cols = getCollections();
     return localChangesForSheet().concat(db.sheet.reels
@@ -2974,8 +3296,10 @@
         <div style="margin-top:10px">${urlCard}</div>
       </details>`}
 
+      ${gsCardHtml()}
+
       <div class="card">
-        <h2>➕ Fürs Sheet</h2>
+        <h2>➕ Fürs Sheet${gsConnected() ? ' <span class="hint">(von Hand kopieren)</span>' : ''}</h2>
         <p>${rows.length ? `${rows.length} in der App sortierte ${rows.length === 1 ? 'Reel steht' : 'Reels stehen'} noch nicht im Sheet. Kopieren und in der Reels-Datenbank unter die letzte Zeile einfügen (Strg+V).` : 'Alles Sortierte steht schon im Sheet. 👍'}</p>
         ${rows.length ? '<button class="btn green block" id="set-copy-rows">📋 Für Sheet kopieren (9 Spalten, nur Daten)</button>' : ''}
         ${rows.length || changes.length ? '<button class="btn block" id="set-mark-synced" style="margin-top:8px">✔︎ Im Sheet eingetragen – als erledigt markieren</button>' : ''}
@@ -3043,6 +3367,7 @@
       if (db.settings.dbUrl) syncSheet(false); else render();
     };
     bindSheetInputs();
+    bindGsCard();
     const slg = $('#sheet-link-go');
     if (slg) {
       slg.onclick = () => {
@@ -3259,7 +3584,9 @@
     handleIncomingShare();
     handleSharedFile();
     recheckLicense();
+    prevRouteName = route().name;
     if (!IS_PREVIEW && db.settings.dbUrl && navigator.onLine) syncSheet(true);
+    setTimeout(gsAutoSync, 3000);
   })();
 
   if (!IS_PREVIEW && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {

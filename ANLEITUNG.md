@@ -69,7 +69,7 @@ Die App sucht sich `saved_posts.html` selbst aus der ZIP. Alle Beiträge kommen 
 - **Weitermachen:** Öffnest du Sortieren erneut, geht es dort weiter, wo du aufgehört hast. Mit „Von vorne“ im Hinweis startest du wieder beim ersten unsortierten Beitrag (z. B. für übersprungene).
 - Reels, die du später über „Teilen“ dazugibst, haben keine Beitrag-Nr und kommen hinter alle nummerierten.
 
-**Direkt aus Google Sheets (ohne Herunterladen):** In Google Sheets **Teilen → Allgemeiner Zugriff → „Jeder, der über den Link verfügt“ → Betrachter**, dann **Link kopieren**. In ReelSafe unter ⚙️ → „Sortierstand aus Sheet übernehmen“ den Link einfügen → **Laden**. Am Android-Handy geht auch: in der Sheets-App den Link an **ReelSafe** teilen. Gelesen werden die Blätter „Reels-Datenbank“ und „Kategorienreferenz“ (bzw. das erste Blatt). Nach dem Import kannst du die Freigabe wieder auf „Eingeschränkt“ stellen. Am PC mit Google Drive für Desktop geht auch die `.gsheet`-Datei (gleiche Freigabe nötig).
+**Einmalig per Teilen-Link (ohne Einrichten):** In Google Sheets **Teilen → Allgemeiner Zugriff → „Jeder, der über den Link verfügt“ → Betrachter**, dann **Link kopieren**. In ReelSafe unter ⚙️ → „Sortierstand aus Sheet übernehmen“ den Link einfügen → **Laden**. Am Android-Handy geht auch: in der Sheets-App den Link an **ReelSafe** teilen. Gelesen werden die Blätter „Reels-Datenbank“ und „Kategorienreferenz“ (bzw. das erste Blatt). Nach dem Import kannst du die Freigabe wieder auf „Eingeschränkt“ stellen. Am PC mit Google Drive für Desktop geht auch die `.gsheet`-Datei (gleiche Freigabe nötig).
 
 **Schon teilweise sortiert? Sortierstand aus dem Sheet übernehmen:** Im Google Sheet **Datei → Herunterladen → Microsoft Excel (.xlsx)** wählen. In ReelSafe unter ⚙️ → **Sortierstand aus Sheet übernehmen** die Datei laden (oder die Datei ins Fenster ziehen bzw. am Handy an ReelSafe teilen) (direkt nach dem Export-Import gibt es dafür auch einen Knopf). Bereits sortierte Beiträge landen sofort in ihren Collections, „Trash“ im Trash, „Offen“ in Unsortiert. Kategorien, die es noch nicht gibt, legt die App an. Was du in der App schon sortiert hast, wird nicht überschrieben. Die Reihenfolge ist egal: erst Export, dann Sheet, oder umgekehrt. Eine .csv-Datei oder direkt eingefügte Zeilen gehen auch.
 
@@ -77,7 +77,31 @@ Die App sucht sich `saved_posts.html` selbst aus der ZIP. Alle Beiträge kommen 
 
 ---
 
-## Optional: Google Sheet verbinden
+## Google Sheet verbinden – lesen & schreiben (empfohlen)
+
+Damit lädt ReelSafe den Sortierstand direkt aus deinem Sheet **und trägt deinen Fortschritt selbst ins Sheet ein** – dein Sheet bleibt dabei **privat** (keine Freigabe nötig). Einmalig am PC einrichten (ca. 3 Min.):
+
+1. Dein Google Sheet öffnen → **Erweiterungen → Apps Script**.
+2. Alles im Editor löschen. In ReelSafe unter ⚙️ → „Google Sheet verbinden“ auf **📋 Script kopieren** tippen, im Editor einfügen → **Speichern**.
+3. **Bereitstellen → Neue Bereitstellung** → Zahnrad „Typ auswählen“ → **Web-App**. Ausführen als: **Ich**, Zugriff: **Jeder** → **Bereitstellen**.
+4. **Zugriff autorisieren** → dein Konto → „Erweitert“ → „Zu … wechseln (unsicher)“ → **Zulassen**. (Google warnt, weil das Script von dir selbst stammt und nicht von Google geprüft ist.)
+5. Die **Web-App-URL** (endet auf `/exec`) kopieren, in ReelSafe einfügen → **Verbinden**. Der Sortierstand wird sofort geladen.
+
+**Zweites Gerät (z. B. Handy):** Am ersten Gerät unter „Anderes Gerät verbinden“ den **Verbindungs-Code** kopieren, dir selbst schicken und am Handy statt der URL einfügen.
+
+**Was ins Sheet geschrieben wird:**
+- Neu einsortierte Reels kommen als neue Zeilen unten dazu (alle 9 Spalten, Kontrollkästchen werden übernommen).
+- Bei Reels, die schon im Sheet stehen und in der App umsortiert wurden, ändert ReelSafe nur **Kategorie, Status und Datum hinzugefügt**. „Im Kanal umgesetzt“, Notizen und Formeln bleiben unangetastet.
+- **Automatisch:** nach jedem Sortieren und beim Start (abschaltbar). Von Hand: **📤 Fortschritt ins Sheet schreiben** bzw. der Hinweis auf der Startseite.
+- Optional: auch Unsortiertes als „Offen“ eintragen.
+
+**Sicherheit:** „Zugriff: Jeder“ heißt nur, dass Google die Web-App ohne Anmeldung aufruft. Lesen oder schreiben kann sie nur, wer zusätzlich den geheimen Schlüssel kennt – der steht nur im Script und in deiner App. Den Verbindungs-Code daher nur dir selbst schicken.
+
+> Warum ist die Sheets-Datei in der Dateiauswahl ausgegraut? Eine Google-Sheets-Datei ist keine echte Datei, sondern ein Online-Dokument – Android lässt sie deshalb nicht als Datei auswählen. Die Verbindung oben ersetzt das.
+
+---
+
+## Optional: Google Sheet live (nur lesen, veröffentlichter Link)
 
 1. Google Sheet am PC öffnen → **Datei → Freigeben → Im Web veröffentlichen**.
 2. Statt „Gesamtes Dokument“ das Blatt **Reels-Datenbank** wählen, rechts das Format **Kommagetrennte Werte (.csv)**.
