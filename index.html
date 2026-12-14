@@ -348,7 +348,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.3';
+  const APP_VERSION = '2.4';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -726,9 +726,14 @@
     return withTime ? `${date} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}` : date;
   }
   function parseDeDateTime(t) {
-    const m = String(t || '').match(/(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);
-    if (!m) return 0;
-    return new Date(+m[3], +m[2] - 1, +m[1], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+    const str = String(t || '');
+    let m = str.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);
+    if (m) return new Date(+m[3], +m[2] - 1, +m[1], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+    m = str.match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2}))?/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+    m = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:[ ,]+(\d{1,2}):(\d{2}))?/);
+    if (m) return new Date(+m[3], +m[1] - 1, +m[2], m[4] ? +m[4] : 12, m[5] ? +m[5] : 0).getTime();
+    return 0;
   }
 
   // Reels-Datenbank: Beitrag-Nr | Datum hinzugefügt | Original-Datum | Reel-URL | Ersteller | Kategorie | Notiz | Status | Im Kanal umgesetzt
@@ -968,8 +973,60 @@
       });
     return rows;
   }
-  // Datei aus dem Sheet (xlsx / csv / tsv) übernehmen
+  // ---------------------------------------------------------------------------
+  // Google-Sheets-Datei direkt lesen (normaler Teilen-Link, kein Herunterladen nötig)
+  // ---------------------------------------------------------------------------
+  function parseSheetsLink(text) {
+    const m = String(text || '').match(/docs\.google\.com\/spreadsheets\/d\/(e\/)?([a-zA-Z0-9_-]{20,})[^\s"'<>]*/);
+    if (!m) return null;
+    return { published: !!m[1], id: m[2], gid: (m[0].match(/[#&?]gid=(\d+)/) || [])[1] || '' };
+  }
+  const SHEET_TAB_NAMES = ['Reels-Datenbank', 'Reels Datenbank', 'Datenbank', 'Kategorienreferenz', 'Kategorien'];
+  const SHEET_SHARE_HELP = 'Die App darf das Sheet nicht lesen. In Google Sheets: Teilen → Allgemeiner Zugriff → „Jeder, der über den Link verfügt“ (Betrachter) – dann erneut laden. Nach dem Import kannst du die Freigabe wieder auf „Eingeschränkt“ stellen.';
+  async function fetchSheetRows(link) {
+    if (link.published) {
+      // „Im Web veröffentlicht“: ganze Datei mit allen Blättern
+      let res;
+      try { res = await fetch(`https://docs.google.com/spreadsheets/d/e/${link.id}/pub?output=xlsx`, { cache: 'no-store' }); }
+      catch (_) { throw new Error('Das veröffentlichte Sheet ist nicht erreichbar.'); }
+      if (!res.ok) throw new Error(`Das veröffentlichte Sheet antwortet mit Fehler ${res.status}.`);
+      return readXlsxRows(await res.arrayBuffer());
+    }
+    // Normaler Link: jedes Blatt einzeln (gesuchter Blatt-Name fehlt → Google liefert das erste Blatt, doppelte fallen weg)
+    const base = `https://docs.google.com/spreadsheets/d/${link.id}/gviz/tq?tqx=out:csv`;
+    const urls = [...new Set([
+      link.gid ? `${base}&gid=${link.gid}` : '', `${base}&gid=0`,
+      ...SHEET_TAB_NAMES.map(n => `${base}&sheet=${encodeURIComponent(n)}`)
+    ].filter(Boolean))];
+    const texts = await Promise.all(urls.map(u =>
+      fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.text() : null).catch(() => null)));
+    const unique = [...new Set(texts.filter(t => t && !/^\s*</.test(t)).map(t => t.replace(/^\uFEFF/, '')))];
+    if (!unique.length) throw new Error(SHEET_SHARE_HELP);
+    return unique.flatMap(t => [...parseCSV(t), []]);
+  }
+  async function importSheetLink(text) {
+    const link = parseSheetsLink(text);
+    if (!link) throw new Error('Das ist kein Google-Sheets-Link.');
+    if (IS_PREVIEW) throw new Error('In der Vorschau kann die App Google Sheets nicht abrufen – in der installierten App klappt es.');
+    if (!navigator.onLine) throw new Error('Keine Internetverbindung.');
+    return importSheetRows(await fetchSheetRows(link));
+  }
+  async function runSheetLinkImport(text) {
+    toast('⏳ Lese Google Sheet …');
+    try { showSheetResult(await importSheetLink(text)); }
+    catch (err) { toast('❌ ' + (err.message || 'Sheet konnte nicht gelesen werden')); }
+  }
+
+  // Datei aus dem Sheet (xlsx / csv / tsv / .gsheet) übernehmen
   async function importSheetFile(file) {
+    // .gsheet = Verknüpfung aus Google Drive für den PC → das eigentliche Sheet online lesen
+    if (/\.gsheet$/i.test(file.name)) {
+      let info = {};
+      try { info = JSON.parse(await file.text()); } catch (_) {}
+      const id = info.doc_id || ((parseSheetsLink(info.url || '') || {}).id);
+      if (!id) throw new Error('Diese .gsheet-Datei enthält keinen Verweis auf ein Sheet.');
+      return importSheetLink(`https://docs.google.com/spreadsheets/d/${id}/`);
+    }
     if (/\.xlsx$/i.test(file.name)) return importSheetRows(await readXlsxRows(await file.arrayBuffer()));
     if (/\.xls$/i.test(file.name)) throw new Error('Altes .xls-Format – bitte als .xlsx oder .csv herunterladen.');
     return importSheetText(await file.text());
@@ -1749,7 +1806,7 @@
             ${IS_IOS && !IS_STANDALONE && !IS_PREVIEW ? `<div class="notice info" style="margin-bottom:12px">${iosInstallHtml()}</div>` : ''}
             <p>Hol deine gespeicherten Reels zurück: Alle landen in <b>Unsortiert</b> – du sortierst sie per Wischen in deine Collections und schaust sie dir in deinem eigenen For You wieder an. Alles bleibt auf diesem Gerät.</p>
             ${requestStepsHtml()}
-            <label class="btn block" style="margin-top:10px">📊 Sortierstand aus Sheet laden<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
+            <label class="btn block" style="margin-top:10px">📊 Sortierstand aus Sheet laden<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,.gsheet" hidden></label>
           </div>`;
       }
       const inbox = reelsIn(INBOX, reels, cols);
@@ -2115,7 +2172,7 @@
       ${res.saved === false ? '<div class="notice"><b>⚠️ Nicht dauerhaft gespeichert:</b> Der App-Speicher ist voll. Nach dem Schließen wäre alles weg – bitte unter ⚙️ eine Sicherung speichern.</div>' : ''}
       ${!hasCols ? `<div class="notice info">Du hast noch keine Collections. Sollen deine Kanäle aus dem Reel Sorter angelegt werden?<br><span class="hint">${CHANNEL_PRESET.map(c => c[0] + ' ' + c[1]).join(' · ')}</span></div>
         <button class="btn green block" id="imp-preset" style="margin-bottom:8px">Meine Kanäle anlegen</button>` : ''}
-      <label class="btn block" style="margin-bottom:8px">📊 Sortierstand aus Sheet dazuladen<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt" hidden></label>
+      <label class="btn block" style="margin-bottom:8px">📊 Sortierstand aus Sheet dazuladen<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,.gsheet" hidden></label>
       ${unsorted ? `<button class="btn primary block" id="imp-sort">🗂️ Jetzt sortieren (${unsorted})</button>` : ''}
       <button class="btn block" id="imp-later" style="margin-top:8px">Später</button>`);
     bindSheetInputs();
@@ -2888,7 +2945,13 @@
       <div class="card">
         <h2>📊 Sortierstand aus Sheet übernehmen</h2>
         <p>Hast du schon eine (teilweise) sortierte Reels-Datenbank? Lade sie hier – bereits sortierte Beiträge landen sofort in ihren Collections, „Offen“ bleibt in Unsortiert. Was du in der App schon sortiert hast, wird nicht überschrieben.</p>
-        <label class="btn primary block">📊 Sheet-Datei wählen (.xlsx oder .csv)<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" hidden></label>
+        ${IS_PREVIEW ? '' : `<div class="field" style="margin-bottom:8px"><span>Google-Sheets-Link (direkt aus Google Sheets → Teilen → Link kopieren)</span>
+          <span style="display:flex; gap:8px"><input class="input" id="sheet-link" type="url" inputmode="url" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off" style="flex:1"><button class="btn primary" id="sheet-link-go" type="button">Laden</button></span></div>
+        <details style="margin:0 0 10px"><summary>Wichtig: Freigabe für den Link</summary>
+          <p class="hint" style="margin:6px 0">Die App kann nur Sheets lesen, die per Link geteilt sind: in Google Sheets <b>Teilen → Allgemeiner Zugriff → „Jeder, der über den Link verfügt“ → Betrachter</b>. Danach den Link kopieren und hier einfügen. Gelesen werden die Blätter „Reels-Datenbank“ und „Kategorienreferenz“ (bzw. das erste Blatt). Nach dem Import kannst du die Freigabe wieder auf „Eingeschränkt“ stellen – willst du das Sheet gar nicht freigeben, nimm unten die Datei.</p>
+        </details>
+        <div class="hint" style="text-align:center; margin:2px 0 8px">– oder –</div>`}
+        <label class="btn block">📊 Sheet-Datei wählen (.xlsx, .csv, .gsheet)<input type="file" class="js-sheet-file" accept=".xlsx,.csv,.tsv,.txt,.gsheet,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,text/plain" hidden></label>
         <details style="margin-top:8px"><summary>So lädst du das Sheet herunter (ohne Zeilen-Limit)</summary>
           <ol>
             <li><b>Am PC:</b> Google Sheet öffnen → <b>Datei → Herunterladen → Microsoft Excel (.xlsx)</b> → Datei hier wählen oder ins Fenster ziehen.</li>
@@ -2980,6 +3043,15 @@
       if (db.settings.dbUrl) syncSheet(false); else render();
     };
     bindSheetInputs();
+    const slg = $('#sheet-link-go');
+    if (slg) {
+      slg.onclick = () => {
+        const v = $('#sheet-link').value.trim();
+        if (!parseSheetsLink(v)) { toast('Bitte einen Google-Sheets-Link einfügen (docs.google.com/spreadsheets/…)'); return; }
+        runSheetLinkImport(v);
+      };
+      $('#sheet-link').onkeydown = e => { if (e.key === 'Enter') slg.click(); };
+    }
     // Eingefügte Portionen sammeln (Zwischenablage am Handy ist oft begrenzt)
     const pasteBox = $('#set-paste');
     const pasteCount = () => {
@@ -2993,6 +3065,11 @@
     const absorbPaste = () => {
       const v = pasteBox.value;
       if (!v.trim()) return;
+      if (parseSheetsLink(v) && !parseIgUrl(v) && v.trim().split(/\s+/).length <= 3) {
+        pasteBox.value = '';
+        runSheetLinkImport(v);
+        return;
+      }
       pasteChunks.push(v);
       pasteBox.value = '';
       pasteBox.placeholder = 'Nächste Portion hier einfügen …';
@@ -3131,6 +3208,7 @@
     const combined = [p.get('url'), p.get('text'), p.get('title')].filter(Boolean).join(' ');
     if (!IS_PREVIEW) history.replaceState(null, '', location.pathname + (location.hash || '#/'));
     const ig = parseIgUrl(combined);
+    if (!ig && parseSheetsLink(combined)) { runSheetLinkImport(combined); return; }
     if (!ig) { toast('Im geteilten Inhalt war kein Instagram-Link'); return; }
     const m = combined.match(/@([A-Za-z0-9_.]{2,30})/);
     openAddSheet(ig.url, m ? m[1] : '');
@@ -3149,7 +3227,7 @@
       const name = decodeURIComponent(res.headers.get('X-File-Name') || 'export.zip');
       await cache.delete('./shared-file');
       const file = new File([blob], name, { type: blob.type });
-      if (/\.(xlsx|csv|tsv)$/i.test(name)) {
+      if (/\.(xlsx|csv|tsv|gsheet)$/i.test(name)) {
         try { showSheetResult(await importSheetFile(file)); } catch (err) { toast('❌ ' + err.message); }
       } else {
         await handleExportFile(file);
@@ -3164,7 +3242,7 @@
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (!file) return;
     e.preventDefault();
-    if (/\.(xlsx|csv|tsv)$/i.test(file.name)) {
+    if (/\.(xlsx|csv|tsv|gsheet)$/i.test(file.name)) {
       try { showSheetResult(await importSheetFile(file)); } catch (err) { toast('❌ ' + err.message); }
     } else if (/\.(zip|html?|json)$/i.test(file.name)) {
       handleExportFile(file);
