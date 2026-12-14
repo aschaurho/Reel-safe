@@ -365,7 +365,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.6';
+  const APP_VERSION = '2.6.2';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -800,6 +800,15 @@
   function parseDbCsv(text) { return rowsToReels(parseCSV(text)); }
 
   // Kategorienreferenz: Nr | Emoji | Kategorie | Leit-Trigger | Beschreibung & Fokus
+  // Nur echte Emojis als Collection-Symbol (kein Text, kein @Account, keine Zahl)
+  function emojiOnly(v) {
+    const t = String(v == null ? '' : v).trim();
+    return t && t.length <= 12 && !/[A-Za-z0-9@#&()\[\]\/\\.:,;"'\-]/.test(t) ? t : '';
+  }
+  // Zeile aus der Reels-Datenbank (nicht aus der Kategorienreferenz)?
+  function looksLikeDbRow(cells) {
+    return cells.some(c => /^@/.test(c) || /^beitrag\s*\d+/i.test(c) || /instagram\.com|https?:\/\//i.test(c));
+  }
   function rowsToCats(rows) {
     let head = null;
     const out = [];
@@ -812,6 +821,7 @@
         head = { name: n, emoji: keys.findIndex(k => k.includes('emoji')), desc: keys.findIndex(k => k.includes('beschreibung')) };
         return;
       }
+      if (looksLikeDbRow(cells)) return;   // z. B. Reel-Zeilen ohne gültigen Instagram-Link
       let iName, iEmoji, iDesc;
       if (head) { iName = head.name; iEmoji = head.emoji; iDesc = head.desc; }
       else if (/^\d+\.?$/.test(cells[0] || '') && cells[2]) { iName = 2; iEmoji = 1; iDesc = cells[4] ? 4 : 3; }
@@ -827,7 +837,7 @@
       const emoji = iEmoji >= 0 ? (cells[iEmoji] || '') : '';
       out.push({
         name,
-        emoji: /^\d+\.?$/.test(emoji) ? '' : emoji,
+        emoji: emojiOnly(emoji),
         desc: iDesc >= 0 ? (cells[iDesc] || '') : ''
       });
     });
@@ -1522,7 +1532,8 @@
       const key = looseKey(name);
       if (!key || ['offen', 'parken', 'geparkt', 'trash', 'inbox', 'kategorie'].includes(key) || map.has(key)) return;
       const meta = db.local.meta[key] || {};
-      map.set(key, { key, sheetName: name, name: meta.name || name, emoji: meta.emoji || emoji || '📁', desc: desc || '', src, count: 0 });
+      const preset = CHANNEL_PRESET.find(c => looseKey(c[1]) === key);
+      map.set(key, { key, sheetName: name, name: meta.name || name, emoji: emojiOnly(meta.emoji) || emojiOnly(emoji) || (preset ? preset[0] : '📁'), desc: desc || '', src, count: 0 });
     };
     db.sheet.categories.forEach(c => add(c.name, c.emoji, c.desc, 'sheet'));
     db.local.collections.forEach(c => add(c.name, c.emoji, '', 'local'));
@@ -1988,7 +1999,7 @@
     const r = findReel(key);
     if (!r) { viewerCtx.keys.splice(viewerCtx.idx, 1); viewerCtx.idx = Math.min(viewerCtx.idx, viewerCtx.keys.length - 1); return renderViewer(); }
     const lbl = collectionLabel(r.collection, cols);
-    const info = [r.creator ? '@' + r.creator : '', (r.orig || r.added || '').split(' ')[0], r.nr ? '#' + r.nr : ''].filter(Boolean).join(' · ');
+    const info = [(r.orig || r.added || '').split(' ')[0], r.nr ? '#' + r.nr : ''].filter(Boolean).join(' · ');
     const embed = r.url + 'embed/captioned/';
     const total = viewerCtx.keys.length;
 
@@ -2344,10 +2355,10 @@
     const lbl = collectionLabel(r.collection, cols);
     return `
       <div class="fy-text">
-        <div class="fy-line1">${r.creator ? '@' + esc(r.creator) : 'Instagram-Reel'}${r.nr ? ` <span>· #${esc(r.nr)}</span>` : ''}</div>
-        <div class="fy-col">${feed && feed.mode === 'sort' && r.collection === INBOX && (r.orig || '').split(' ')[0]
-          ? `📅 ${esc((r.orig || '').split(' ')[0])}`
-          : `${esc(lbl.emoji)} ${esc(lbl.name)}`}</div>
+        ${feed && feed.mode === 'sort' && r.collection === INBOX
+          ? `<div class="fy-line1">${r.nr ? `Beitrag #${esc(r.nr)}` : 'Neuer Beitrag'}</div>
+             <div class="fy-col">${(r.orig || '').split(' ')[0] ? `📅 ${esc((r.orig || '').split(' ')[0])}` : '📥 Unsortiert'}</div>`
+          : `<div class="fy-line1">${esc(lbl.emoji)} ${esc(lbl.name)}</div>`}
         ${r.note ? `<div class="fy-note">${esc(r.note)}</div>` : ''}
       </div>
       <div class="fy-actions">
@@ -3738,6 +3749,10 @@ function write_(items) {
   (async () => {
     await initStorage();
     applyJournal();
+    if ((db.sheet.categories || []).some(c => c.emoji && !emojiOnly(c.emoji))) {
+      db.sheet.categories.forEach(c => { if (c.emoji && !emojiOnly(c.emoji)) { if (/^@/.test(c.emoji)) c.desc = ''; c.emoji = ''; } });
+      saveDb();
+    }
     render();
     handleIncomingShare();
     handleSharedFile();
