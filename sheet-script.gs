@@ -112,22 +112,40 @@ function write_(items) {
     var g = groups[k];
     for (var s = 0; s < g.cells.length; s += 500) sh.getRangeList(g.cells.slice(s, s + 500)).setValue(g.value);
   });
-  // 2) Neue Zeilen unten anhängen (Spalte für Spalte, „Im Kanal umgesetzt“ bleibt frei)
+  // 2) Neue Zeilen an ihren festen Platz: Beitrag n steht in der Zeile n (+ Kopfzeile).
+  //    Ist der Platz schon von einem anderen Reel belegt (Nummerierung weicht ab), kommt die Zeile ans Ende.
   var fresh = items.filter(function (it) { return idx[it.key] === undefined && it.row; });
   var seen = {};
   fresh = fresh.filter(function (it) { if (seen[it.key]) return false; seen[it.key] = 1; return true; });
-  if (fresh.length) {
-    var start = lastData + 2;
+  var placed = {}, tail = [];
+  var free = function (t) { return t >= vals.length || String(vals[t][col.url] || '').trim() === ''; };
+  fresh.forEach(function (it) {
+    var t = it.nr > 0 ? headRow + it.nr : -1;
+    if (t > headRow && !placed[t] && free(t)) placed[t] = it; else tail.push(it);
+  });
+  var next = lastData + 1;
+  Object.keys(placed).forEach(function (t) { if (+t >= next) next = +t + 1; });
+  tail.forEach(function (it) { while (placed[next] || !free(next)) next++; placed[next] = it; next++; });
+  var rowsIdx = Object.keys(placed).map(Number).sort(function (a, b) { return a - b; });
+  var runs = [];
+  rowsIdx.forEach(function (t) {
+    var last = runs[runs.length - 1];
+    if (last && last.start + last.items.length === t) last.items.push(placed[t]); else runs.push({ start: t, items: [placed[t]] });
+  });
+  var cbCol = col.implemented, hasCb = false;
+  if (cbCol !== undefined && headRow + 2 <= Math.max(lastRow, 1)) {
+    var r0 = sh.getRange(headRow + 2, cbCol + 1).getDataValidation();
+    hasCb = !!(r0 && r0.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.CHECKBOX);
+  }
+  runs.forEach(function (run) {
     ORDER.forEach(function (f, k) {
       if (f === 'implemented' || col[f] === undefined) return;
-      sh.getRange(start, col[f] + 1, fresh.length, 1).setValues(fresh.map(function (it) { return [it.row[k]]; }));
+      sh.getRange(run.start + 1, col[f] + 1, run.items.length, 1).setValues(run.items.map(function (it) { return [it.row[k]]; }));
     });
-    if (col.implemented !== undefined && start > headRow + 2) {
-      var rule = sh.getRange(start - 1, col.implemented + 1).getDataValidation();
-      if (rule && rule.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.CHECKBOX) {
-        sh.getRange(start, col.implemented + 1, fresh.length, 1).insertCheckboxes();
-      }
+    if (hasCb) {
+      var v = sh.getRange(run.start + 1, cbCol + 1).getDataValidation();
+      if (!v) sh.getRange(run.start + 1, cbCol + 1, run.items.length, 1).insertCheckboxes();
     }
-  }
-  return { ok: true, sheet: sh.getName(), updated: updated, appended: fresh.length };
+  });
+  return { ok: true, sheet: sh.getName(), updated: updated, appended: fresh.length, atEnd: tail.length };
 }

@@ -287,6 +287,17 @@
       .input, textarea.input, .search input { font-size: 16px; }
       textarea.paste-box { font-size: 16px; }
     }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+    .stat-grid > div { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 6px; }
+    .stat-num { font-size: 20px; font-weight: 750; }
+    .sheet-table-wrap { border: 1px solid var(--line); border-radius: 12px; overflow: auto; max-height: 300px; background: var(--bg); }
+    .sheet-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .sheet-table th { position: sticky; top: 0; background: var(--surface-2); text-align: left; padding: 6px 8px; font-weight: 650; color: var(--muted); }
+    .sheet-table td { padding: 5px 8px; border-top: 1px solid var(--line); white-space: nowrap; }
+    .sheet-table tr.k-new td { color: #a7f3d0; }
+    .sheet-table tr.k-chg td { color: #fde68a; }
+    .sheet-table tr.k-same td, .sheet-table tr.k-gap td { color: var(--muted); }
+    .js-copy-block.done { opacity: 0.6; }
     .gs-steps { padding-left: 18px; margin: 6px 0 10px; font-size: 13px; color: #c3cad9; }
     .gs-steps li { margin-bottom: 6px; }
     .gs-steps .btn.small { height: 30px; padding: 0 10px; font-size: 12px; vertical-align: middle; }
@@ -354,7 +365,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.5';
+  const APP_VERSION = '2.6';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -777,7 +788,11 @@
         category: r.category || '',
         note: r.note === '–' ? '' : (r.note || ''),
         status: r.status || '',
-        implemented: /^(true|wahr|ja|x|1)$/i.test(r.implemented || '')
+        implemented: /^(true|wahr|ja|x|1)$/i.test(r.implemented || ''),
+        raw: {
+          added: excelSerialToText(r.added || '', false), orig: excelSerialToText(r.orig || '', true),
+          creator: String(r.creator || ''), category: String(r.category || ''), note: String(r.note || ''), status: String(r.status || '')
+        }
       });
     });
     return out;
@@ -895,6 +910,7 @@
       r.inSheet = true;
       r.sheetCat = s.category || 'Offen';
       r.implemented = !!s.implemented;
+      if (s.raw) r.sheetVals = s.raw;
       if (r.collection !== INBOX && r.collection !== col) { res.kept++; return; }  // App-Stand bleibt
       r.collection = col;
       r.sortedAt = col === INBOX ? 0 : (parseDeDateTime(s.added) || Date.now());
@@ -902,6 +918,9 @@
     });
     db.sheet.fetchedAt = Date.now();
     db.sheet.error = '';
+    // Neuer Sheet-Stand → Sortieren startet wieder nach dem letzten sortierten Beitrag im Sheet
+    db.local.sortPos = null;
+    if (journal._pos) { delete journal._pos; persistJournal(); }
     saveDb();
     return res;
   }
@@ -1828,7 +1847,7 @@
       if (inbox.length) {
         html += `<button class="fy-banner sort" id="btn-sort-inbox">
             <div class="fy-banner-icon">🗂️</div>
-            <div><div class="name">Sortieren</div><div class="count">${inbox.length} ${inbox.length === 1 ? 'Beitrag' : 'Beiträge'} in Unsortiert</div></div>
+            <div><div class="name">Sortieren</div><div class="count">${inbox.length} ${inbox.length === 1 ? 'Beitrag' : 'Beiträge'} in Unsortiert${sheetDoneMax() ? ` · Sheet bis #${sheetDoneMax()}` : ''}</div></div>
             <span class="chev">›</span>
           </button>`;
       }
@@ -2237,15 +2256,27 @@
     const dir = db.local.sortDir === 'new' ? -1 : 1;
     return reelsIn(INBOX).slice().sort((a, b) => chronoCmp(a, b) * dir).map(r => r.key);
   }
+  function buildSortKeysOld() {
+    return reelsIn(INBOX).slice().sort(chronoCmp).map(r => r.key);
+  }
+  // Startpunkt: alt → neu = erster unsortierter Beitrag nach dem letzten im Sheet sortierten; neu → alt = der neueste
+  function sortStartIndexFor(keys, dir) {
+    if (dir === 'new') return 0;
+    const m = sheetDoneMax();
+    if (!m) return 0;
+    const i = keys.findIndex(k => { const r = findReel(k); return r && r.nr > m; });
+    return i < 0 ? 0 : i;
+  }
   function openSort() {
     const keys = buildSortKeys();
     if (!keys.length) { toast('Unsortiert ist leer 🎉'); return; }
-    // Dort weitermachen, wo du aufgehört hast
+    // Dort weitermachen, wo du aufgehört hast – sonst nach dem Sheet-Stand
     const resume = db.local.sortPos ? keys.indexOf(db.local.sortPos) : -1;
-    feed = { mode: 'sort', keys, idx: Math.max(0, resume) };
+    const idx = resume >= 0 ? resume : sortStartIndexFor(keys, db.local.sortDir);
+    feed = { mode: 'sort', keys, idx };
     go('#/fy');
-    if (resume > 0) {
-      const r = findReel(keys[resume]);
+    if (idx > 0) {
+      const r = findReel(keys[idx]);
       setTimeout(() => toast(`▶ Weiter bei ${r && r.nr ? '#' + r.nr : 'deiner letzten Stelle'}`, { label: 'Von vorne', fn: () => { sortJumpTo(0); } }), 350);
     }
   }
@@ -2254,15 +2285,17 @@
     feed.idx = Math.max(0, Math.min(i, feed.keys.length - 1));
     renderFeed();
   }
-  // Reihenfolge umdrehen – die aktuelle Karte bleibt
+  // Reihenfolge umdrehen – springt sichtbar an den Anfang der neuen Reihenfolge
   function toggleSortDir() {
-    const cur = feed.keys[feed.idx];
     db.local.sortDir = db.local.sortDir === 'new' ? 'old' : 'new';
+    db.local.sortPos = null;
     saveDb();
     feed.keys = buildSortKeys();
-    feed.idx = Math.max(0, feed.keys.indexOf(cur));
+    feed.idx = sortStartIndexFor(feed.keys, db.local.sortDir);
     renderFeed();
-    toast(db.local.sortDir === 'new' ? '⬇️ Neueste zuerst' : '⬆️ Älteste zuerst');
+    const r = findReel(feed.keys[feed.idx]);
+    const nr = r && r.nr ? ' – #' + r.nr : '';
+    toast(db.local.sortDir === 'new' ? `⬇️ Neueste zuerst${nr}` : `⬆️ Alt → Neu, weiter nach dem Sheet-Stand${nr}`);
   }
   // Zu einer Beitrag-Nr springen
   function openSortJump() {
@@ -3024,24 +3057,42 @@ function write_(items) {
     var g = groups[k];
     for (var s = 0; s < g.cells.length; s += 500) sh.getRangeList(g.cells.slice(s, s + 500)).setValue(g.value);
   });
-  // 2) Neue Zeilen unten anhängen (Spalte für Spalte, „Im Kanal umgesetzt“ bleibt frei)
+  // 2) Neue Zeilen an ihren festen Platz: Beitrag n steht in der Zeile n (+ Kopfzeile).
+  //    Ist der Platz schon von einem anderen Reel belegt (Nummerierung weicht ab), kommt die Zeile ans Ende.
   var fresh = items.filter(function (it) { return idx[it.key] === undefined && it.row; });
   var seen = {};
   fresh = fresh.filter(function (it) { if (seen[it.key]) return false; seen[it.key] = 1; return true; });
-  if (fresh.length) {
-    var start = lastData + 2;
+  var placed = {}, tail = [];
+  var free = function (t) { return t >= vals.length || String(vals[t][col.url] || '').trim() === ''; };
+  fresh.forEach(function (it) {
+    var t = it.nr > 0 ? headRow + it.nr : -1;
+    if (t > headRow && !placed[t] && free(t)) placed[t] = it; else tail.push(it);
+  });
+  var next = lastData + 1;
+  Object.keys(placed).forEach(function (t) { if (+t >= next) next = +t + 1; });
+  tail.forEach(function (it) { while (placed[next] || !free(next)) next++; placed[next] = it; next++; });
+  var rowsIdx = Object.keys(placed).map(Number).sort(function (a, b) { return a - b; });
+  var runs = [];
+  rowsIdx.forEach(function (t) {
+    var last = runs[runs.length - 1];
+    if (last && last.start + last.items.length === t) last.items.push(placed[t]); else runs.push({ start: t, items: [placed[t]] });
+  });
+  var cbCol = col.implemented, hasCb = false;
+  if (cbCol !== undefined && headRow + 2 <= Math.max(lastRow, 1)) {
+    var r0 = sh.getRange(headRow + 2, cbCol + 1).getDataValidation();
+    hasCb = !!(r0 && r0.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.CHECKBOX);
+  }
+  runs.forEach(function (run) {
     ORDER.forEach(function (f, k) {
       if (f === 'implemented' || col[f] === undefined) return;
-      sh.getRange(start, col[f] + 1, fresh.length, 1).setValues(fresh.map(function (it) { return [it.row[k]]; }));
+      sh.getRange(run.start + 1, col[f] + 1, run.items.length, 1).setValues(run.items.map(function (it) { return [it.row[k]]; }));
     });
-    if (col.implemented !== undefined && start > headRow + 2) {
-      var rule = sh.getRange(start - 1, col.implemented + 1).getDataValidation();
-      if (rule && rule.getCriteriaType() === SpreadsheetApp.DataValidationCriteria.CHECKBOX) {
-        sh.getRange(start, col.implemented + 1, fresh.length, 1).insertCheckboxes();
-      }
+    if (hasCb) {
+      var v = sh.getRange(run.start + 1, cbCol + 1).getDataValidation();
+      if (!v) sh.getRange(run.start + 1, cbCol + 1, run.items.length, 1).insertCheckboxes();
     }
-  }
-  return { ok: true, sheet: sh.getName(), updated: updated, appended: fresh.length };
+  });
+  return { ok: true, sheet: sh.getName(), updated: updated, appended: fresh.length, atEnd: tail.length };
 }
 `;
   function gsKey() {
@@ -3087,6 +3138,7 @@ function write_(items) {
   }
   // Was ins Sheet muss: neue Zeilen + in der App geänderte Kategorien
   function gsItems(includeOpen) {
+    ensureNumbers();
     const cols = getCollections();
     const status = c => c === TRASH ? 'Ausgemustert' : c === INBOX ? 'Offen' : 'Sortiert';
     let maxNr = 0;
@@ -3094,21 +3146,11 @@ function write_(items) {
     db.sheet.reels.forEach(r => { if (r.nr > maxNr) maxNr = r.nr; });
     const items = [];
     db.local.reels
-      .filter(r => r.inSheet ? collectionKeyFromSheet(r.sheetCat) !== r.collection : (r.collection !== INBOX || includeOpen))
-      .sort((a, b) => ((a.nr || 1e9) - (b.nr || 1e9)) || ((a.savedAt || a.addedAt) - (b.savedAt || b.addedAt)))
+      .filter(r => isPendingForSheet(r, includeOpen))
+      .sort((x, y) => ((x.nr || 1e9) - (y.nr || 1e9)) || ((x.savedAt || x.addedAt) - (y.savedAt || y.addedAt)))
       .forEach(r => {
-        const category = sheetNameFor(r.collection, cols);
-        const added = r.sortedAt ? fmtDate(r.sortedAt) : '';
-        items.push({
-          key: r.key, update: !!r.inSheet, category, status: status(r.collection), added,
-          row: [
-            `Beitrag ${r.nr || ++maxNr}`,
-            added || (r.origin === 'export' ? '' : fmtDate(r.addedAt)),
-            r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || fmtDateTime(r.addedAt)),
-            r.url, r.creator ? '@' + r.creator : '', category,
-            r.collection === TRASH ? '–' : (r.note || '–'), status(r.collection), ''
-          ].map(sanitizeCell)
-        });
+        const cells = sheetRowFor(r, cols);
+        items.push({ key: r.key, nr: r.nr || 0, update: !!r.inSheet, category: unApos(cells[5]), status: unApos(cells[7]), added: unApos(cells[1]), row: cells.concat(['']) });
       });
     // Live-Sheet-Modus: verschobene Reels aus dem Sheet
     db.sheet.reels.forEach(r => {
@@ -3129,11 +3171,11 @@ function write_(items) {
       const res = await gsCall('POST', { items });
       // Als „im Sheet“ merken
       const byKey = new Map(items.map(it => [it.key, it]));
-      db.local.reels.forEach(r => { const it = byKey.get(r.key); if (it) { r.inSheet = true; r.sheetCat = it.category; } });
+      markRowsSynced(db.local.reels.filter(r => byKey.has(r.key)).map(r => ({ r, cells: byKey.get(r.key).row })));
       db.sheet.reels.forEach(r => { const it = byKey.get(r.key); if (it) { r.category = it.category; delete db.local.overrides[r.key]; } });
       db.settings.gsLastWrite = Date.now();
       saveDb();
-      const msg = `✅ Sheet aktualisiert: ${res.appended || 0} neu, ${res.updated || 0} geändert`;
+      const msg = `✅ Sheet aktualisiert: ${res.appended || 0} neu, ${res.updated || 0} geändert${res.atEnd ? ` (${res.atEnd} am Ende, Platz war belegt)` : ''}`;
       if (!silent) toast(msg); else if ((res.appended || 0) + (res.updated || 0)) toast(msg);
       if (['home', 'settings'].includes(route().name) && !$('#sheet').classList.contains('open')) render();
       return res;
@@ -3214,6 +3256,126 @@ function write_(items) {
     if (off) off.onclick = () => askConfirm('Verbindung zum Google Sheet trennen? Dein Sheet und deine Daten bleiben unverändert.', 'Trennen', () => { db.settings.gsUrl = ''; saveDb(); render(); });
   }
 
+  // ---------------------------------------------------------------------------
+  // Sheet-Stand & Tabelle: Beitrag n gehört in Zeile n+1 (Zeile 1 = Kopfzeile)
+  // ---------------------------------------------------------------------------
+  const sheetStatus = c => c === TRASH ? 'Ausgemustert' : c === INBOX ? 'Offen' : 'Sortiert';
+  // Höchste Beitrag-Nr, die laut Sheet schon sortiert ist (Offen zählt nicht)
+  function sheetDoneMax() {
+    let m = 0;
+    db.local.reels.forEach(r => { if (r.inSheet && r.nr > m && collectionKeyFromSheet(r.sheetCat) !== INBOX) m = r.nr; });
+    return m;
+  }
+  function isPendingForSheet(r, includeOpen) {
+    return r.inSheet ? collectionKeyFromSheet(r.sheetCat) !== r.collection : (r.collection !== INBOX || !!includeOpen);
+  }
+  // Sortierte Reels ohne Beitrag-Nr (z. B. geteilt) bekommen die nächste freie Nummer
+  function ensureNumbers() {
+    const need = db.local.reels.filter(r => !r.nr && r.collection !== INBOX);
+    if (!need.length) return;
+    let max = 0;
+    db.local.reels.forEach(r => { if (r.nr > max) max = r.nr; });
+    need.sort((x, y) => (x.savedAt || x.addedAt) - (y.savedAt || y.addedAt)).forEach(r => { r.nr = ++max; });
+    saveDb({ defer: true });
+  }
+  const unApos = v => String(v == null ? '' : v).replace(/^'/, '');
+  // Eine Zeile wie im Sheet (Spalten A–H; „Im Kanal umgesetzt“ bleibt unberührt)
+  function sheetRowFor(r, cols) {
+    const sv = r.inSheet && r.sheetVals ? r.sheetVals : null;
+    const same = r.inSheet && collectionKeyFromSheet(r.sheetCat) === r.collection;
+    return [
+      `Beitrag ${r.nr}`,
+      same && sv ? sv.added : (r.sortedAt ? fmtDate(r.sortedAt) : ''),
+      sv ? sv.orig : (r.savedAt ? fmtDateTime(r.savedAt) : (r.savedText || '')),
+      r.url,
+      sv ? sv.creator : (r.creator ? '@' + r.creator : ''),
+      same && sv ? sv.category : sheetNameFor(r.collection, cols),
+      sv ? (sv.note || '–') : (r.collection === TRASH ? '–' : (r.note || '–')),
+      same && sv ? sv.status : sheetStatus(r.collection)
+    ].map(sanitizeCell);
+  }
+  // Zusammenhängender Block von der ersten bis zur letzten Änderung – jede Nummer an ihrem Platz
+  function sheetBlock() {
+    ensureNumbers();
+    const pend = db.local.reels.filter(r => r.nr > 0 && isPendingForSheet(r, false));
+    if (!pend.length) return null;
+    const cols = getCollections();
+    let a = Infinity, b = 0;
+    pend.forEach(r => { if (r.nr < a) a = r.nr; if (r.nr > b) b = r.nr; });
+    const byNr = new Map();
+    db.local.reels.forEach(r => { if (r.nr >= a && r.nr <= b) { const o = byNr.get(r.nr); if (!o || (!o.inSheet && r.inSheet)) byNr.set(r.nr, r); } });
+    const rows = [];
+    let nNew = 0, nChg = 0, noVals = 0;
+    for (let n = a; n <= b; n++) {
+      const r = byNr.get(n);
+      let kind = 'gap';
+      if (r) {
+        if (!r.inSheet) kind = r.collection === INBOX ? 'open' : 'new';
+        else kind = isPendingForSheet(r) ? 'chg' : 'same';
+        if (kind === 'new') nNew++; else if (kind === 'chg') nChg++;
+        if (r.inSheet && !r.sheetVals) noVals++;
+      }
+      rows.push({ nr: n, r, kind, cells: r ? sheetRowFor(r, cols) : [`Beitrag ${n}`, '', '', '', '', '', '', ''] });
+    }
+    return { a, b, rows, nNew, nChg, noVals };
+  }
+  // Nach dem Eintragen ins Sheet: diese Zeilen gelten als „im Sheet“
+  function markRowsSynced(rows) {
+    const cols = getCollections();
+    rows.forEach(({ r, cells }) => {
+      if (!r || !cells) return;
+      r.inSheet = true;
+      r.sheetCat = sheetNameFor(r.collection, cols);
+      r.sheetVals = { added: unApos(cells[1]), orig: unApos(cells[2]), creator: unApos(cells[4]), category: unApos(cells[5]), note: unApos(cells[6]), status: unApos(cells[7]) };
+    });
+    saveDb();
+  }
+  const BLOCK_CHUNK = 150;   // Zwischenablage am Handy ist begrenzt → in Portionen kopieren
+  function sheetBlockCardHtml(block) {
+    const done = sheetDoneMax();
+    if (!block) {
+      return `<div class="card"><h2>📋 Fürs Sheet</h2><p>Alles Sortierte steht schon im Sheet. 👍</p></div>`;
+    }
+    const chunks = [];
+    for (let i = 0; i < block.rows.length; i += BLOCK_CHUNK) {
+      const part = block.rows.slice(i, i + BLOCK_CHUNK);
+      chunks.push({ i, from: part[0].nr, to: part[part.length - 1].nr });
+    }
+    const label = { new: 'neu', chg: 'geändert', same: 'wie im Sheet', open: 'Offen', gap: '–' };
+    const preview = block.rows.slice(0, 40).map(x => `
+        <tr class="k-${x.kind}"><td>${x.nr + 1}</td><td>#${x.nr}</td><td>${esc(x.r ? unApos(x.cells[5]) : '')}</td><td>${esc(x.r ? (x.r.creator ? '@' + x.r.creator : '') : '')}</td><td>${label[x.kind]}</td></tr>`).join('');
+    return `<div class="card">
+        <h2>📋 Fürs Sheet${gsConnected() ? ' <span class="hint">(von Hand kopieren)</span>' : ''}</h2>
+        <p>Beitrag <b>#${block.a}–#${block.b}</b>: ${block.nNew ? `<b>${block.nNew} neu</b>` : ''}${block.nNew && block.nChg ? ', ' : ''}${block.nChg ? `<b>${block.nChg} geändert</b>` : ''}. Jeder Beitrag steht an seinem Platz (Beitrag n → Zeile n+1), Spalten <b>A–H</b> – „Im Kanal umgesetzt“ bleibt unberührt.</p>
+        ${block.noVals ? `<div class="notice">⚠️ ${block.noVals} Zeilen im Block stammen aus einem älteren Sheet-Import. Lade das Sheet einmal neu (unten bzw. „Sortierstand aus Sheet“), damit deine Notizen und Daten exakt erhalten bleiben.</div>` : ''}
+        <div class="sheet-table-wrap"><table class="sheet-table"><thead><tr><th>Zeile</th><th>Nr</th><th>Kategorie</th><th>Account</th><th></th></tr></thead><tbody>${preview}</tbody></table>
+        ${block.rows.length > 40 ? `<div class="hint" style="padding:6px 8px">… und ${block.rows.length - 40} weitere Zeilen</div>` : ''}</div>
+        <p class="hint" style="margin:10px 0 8px">Kopieren → im Sheet auf die angegebene Zelle tippen → einfügen.</p>
+        ${chunks.map((c, k) => `<button class="btn ${k === 0 ? 'green' : ''} block js-copy-block" data-i="${c.i}" style="margin-top:6px">📋 ${chunks.length > 1 ? `Teil ${k + 1}: ` : ''}#${c.from}–#${c.to} kopieren → in Zelle <b>A${c.from + 1}</b> einfügen</button>`).join('')}
+        <button class="btn block" id="set-block-done" style="margin-top:10px">✔︎ Im Sheet eingetragen – als erledigt markieren</button>
+        ${done ? `<p class="hint" style="margin-top:8px">Laut Sheet sortiert bis #${done}.</p>` : ''}
+      </div>`;
+  }
+  function statusCardHtml() {
+    const done = sheetDoneMax();
+    const inSheet = db.local.reels.some(r => r.inSheet);
+    const pend = db.local.reels.filter(r => isPendingForSheet(r, false));
+    const nNew = pend.filter(r => !r.inSheet).length, nChg = pend.length - nNew;
+    const newNrs = pend.filter(r => !r.inSheet && r.nr).map(r => r.nr);
+    const unsorted = reelsIn(INBOX).length;
+    const keys = buildSortKeysOld();
+    const start = keys.length ? findReel(keys[sortStartIndexFor(keys, 'old')]) : null;
+    return `<div class="card">
+        <h2>📊 Stand</h2>
+        <div class="stat-grid">
+          <div><div class="stat-num">${inSheet ? (done ? '#' + done : '–') : '–'}</div><div class="hint">${inSheet ? 'im Sheet sortiert bis' : 'noch kein Sheet geladen'}</div></div>
+          <div><div class="stat-num">${nNew + nChg}</div><div class="hint">noch nicht im Sheet${newNrs.length ? ` (#${Math.min(...newNrs)}–#${Math.max(...newNrs)})` : ''}${nChg ? ` · ${nChg} geändert` : ''}</div></div>
+          <div><div class="stat-num">${unsorted}</div><div class="hint">unsortiert</div></div>
+        </div>
+        ${start ? `<button class="btn primary block" id="set-continue" style="margin-top:10px">▶ Weiter sortieren bei #${start.nr || '?'}</button>` : ''}
+      </div>`;
+  }
+
   function changesForSheet() {
     const cols = getCollections();
     return localChangesForSheet().concat(db.sheet.reels
@@ -3232,8 +3394,7 @@ function write_(items) {
       <div class="title"><div class="main">Einstellungen</div></div>`;
     $('#btn-back').onclick = () => goBack();
 
-    const rows = newRowsForSheet();
-    const changes = changesForSheet();
+    const block = sheetBlock();
     const standalone = window.matchMedia('(display-mode: standalone)').matches;
 
     const urlCard = IS_PREVIEW ? '' : `
@@ -3258,6 +3419,7 @@ function write_(items) {
       </div>`;
 
     $('#view').innerHTML = `
+      ${db.local.reels.length ? statusCardHtml() : ''}
       ${IS_PREVIEW ? `<div class="notice info">👀 <b>Vorschau-Modus.</b> Hier kann die App dein Sheet nicht direkt abrufen und Instagram nicht einbetten – füge die Zeilen unten ein. Alles andere funktioniert wie in der echten App.</div>` : ''}
       <div class="card">
         <h2>📥 Instagram-Export</h2>
@@ -3298,17 +3460,7 @@ function write_(items) {
 
       ${gsCardHtml()}
 
-      <div class="card">
-        <h2>➕ Fürs Sheet${gsConnected() ? ' <span class="hint">(von Hand kopieren)</span>' : ''}</h2>
-        <p>${rows.length ? `${rows.length} in der App sortierte ${rows.length === 1 ? 'Reel steht' : 'Reels stehen'} noch nicht im Sheet. Kopieren und in der Reels-Datenbank unter die letzte Zeile einfügen (Strg+V).` : 'Alles Sortierte steht schon im Sheet. 👍'}</p>
-        ${rows.length ? '<button class="btn green block" id="set-copy-rows">📋 Für Sheet kopieren (9 Spalten, nur Daten)</button>' : ''}
-        ${rows.length || changes.length ? '<button class="btn block" id="set-mark-synced" style="margin-top:8px">✔︎ Im Sheet eingetragen – als erledigt markieren</button>' : ''}
-        ${changes.length ? `
-          <div class="section-title" style="margin-top:14px">Änderungen fürs Sheet (${changes.length})</div>
-          <p class="hint">Reels aus dem Sheet, die du in der App neu eingeordnet hast. Trag die neue Kategorie im Sheet nach.</p>
-          <pre style="white-space:pre-wrap; font-size:12px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px; max-height:160px; overflow:auto">${esc(changes.join('\n'))}</pre>
-          <button class="btn block" id="set-copy-changes">📋 Liste kopieren</button>` : ''}
-      </div>
+      ${sheetBlockCardHtml(block)}
 
       ${IS_PREVIEW ? '' : `<div class="card">
         <h2>💾 Datensicherung</h2>
@@ -3411,9 +3563,15 @@ function write_(items) {
       try { const res = importSheetText(text); pasteChunks = []; showSheetResult(res); }
       catch (err) { toast('❌ ' + (err.message || 'Konnte die Zeilen nicht lesen')); }
     };
-    const cr = $('#set-copy-rows'); if (cr) cr.onclick = () => copyText(rows.join('\n'), `📋 ${rows.length} Zeilen kopiert – im Sheet einfügen`);
-    const cc = $('#set-copy-changes'); if (cc) cc.onclick = () => copyText(changes.join('\n'), '📋 Liste kopiert');
-    const ms = $('#set-mark-synced'); if (ms) ms.onclick = () => askConfirm('Hast du die Zeilen bzw. Änderungen im Sheet eingetragen? Dann verschwinden sie hier aus der Liste.', 'Ja, erledigt', () => { markSheetSynced(); toast('✔︎ Als im Sheet eingetragen markiert'); render(); });
+    document.querySelectorAll('.js-copy-block').forEach(btn => btn.onclick = () => {
+      const i = Number(btn.dataset.i);
+      const part = block.rows.slice(i, i + BLOCK_CHUNK);
+      copyText(part.map(x => x.cells.join('\t')).join('\n'), `📋 #${part[0].nr}–#${part[part.length - 1].nr} kopiert – im Sheet Zelle A${part[0].nr + 1} antippen und einfügen`);
+      btn.classList.add('done');
+    });
+    const bd = $('#set-block-done');
+    if (bd) bd.onclick = () => askConfirm(`Hast du die Zeilen #${block.a}–#${block.b} ins Sheet eingefügt? Dann gelten sie als eingetragen.`, 'Ja, erledigt', () => { markRowsSynced(block.rows); toast('✔︎ Als im Sheet eingetragen markiert'); render(); });
+    const sc2 = $('#set-continue'); if (sc2) sc2.onclick = () => { db.local.sortDir = 'old'; db.local.sortPos = null; saveUi(); openSort(); };
     const backupBtn = $('#set-backup');
     if (backupBtn) backupBtn.onclick = () => {
       const data = JSON.stringify({ app: 'reelsafe', version: APP_VERSION, exportedAt: new Date().toISOString(), settings: db.settings, local: db.local }, null, 2);

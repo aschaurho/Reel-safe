@@ -73,6 +73,12 @@ Die App sucht sich `saved_posts.html` selbst aus der ZIP. Alle Beiträge kommen 
 
 **Schon teilweise sortiert? Sortierstand aus dem Sheet übernehmen:** Im Google Sheet **Datei → Herunterladen → Microsoft Excel (.xlsx)** wählen. In ReelSafe unter ⚙️ → **Sortierstand aus Sheet übernehmen** die Datei laden (oder die Datei ins Fenster ziehen bzw. am Handy an ReelSafe teilen) (direkt nach dem Export-Import gibt es dafür auch einen Knopf). Bereits sortierte Beiträge landen sofort in ihren Collections, „Trash“ im Trash, „Offen“ in Unsortiert. Kategorien, die es noch nicht gibt, legt die App an. Was du in der App schon sortiert hast, wird nicht überschrieben. Die Reihenfolge ist egal: erst Export, dann Sheet, oder umgekehrt. Eine .csv-Datei oder direkt eingefügte Zeilen gehen auch.
 
+**Weitersortieren ab dem Sheet-Stand:** Hast du das Sheet geladen (Datei, Link oder Verbindung), merkt sich ReelSafe, bis zu welcher Beitrag-Nr dort schon sortiert ist (z. B. #750). Unter ⚙️ zeigt die Karte **📊 Stand**: „im Sheet sortiert bis #750 · noch nicht im Sheet · unsortiert“ und den Knopf **▶ Weiter sortieren bei #751**. Auch „Sortieren“ auf der Startseite beginnt dort. Geparkte „Offen“ davor erreichst du über „Von vorne“ bzw. „# Springen“.
+
+**Fortschritt ins Sheet (von Hand):** Unter ⚙️ → **📋 Fürs Sheet** steht eine Tabelle von der ersten bis zur letzten Änderung – lückenlos, jeder Beitrag an seinem festen Platz (**Beitrag n → Zeile n+1**). Hast du z. B. 751–850 sortiert und zusätzlich #1452, enthält der Block 751–1452; dazwischen stehen die noch offenen Beiträge als „Offen“. Auf **📋 kopieren** tippen, im Sheet die angegebene Zelle (z. B. **A752**) antippen und einfügen. Große Blöcke gibt es in Teilen zu 150 Zeilen (je mit eigener Zielzelle). Kopiert werden die Spalten **A–H** – „Im Kanal umgesetzt“ bleibt unberührt, Notizen und Daten aus dem Sheet bleiben exakt erhalten. Danach **✔︎ Im Sheet eingetragen** tippen.
+
+**Neu → Alt / Alt → Neu:** Der Knopf oben im Sortier-Modus springt an den Anfang der neuen Reihenfolge: „Neu → Alt“ zum neuesten Beitrag, „Alt → Neu“ zum ersten nach dem Sheet-Stand. Die Reihenfolge richtet sich nach der Beitrag-Nr (sie stammt aus deinem Instagram-Export: ältester gespeicherter Beitrag = 1) – das funktioniert auch ohne Datum.
+
 **Später einen neueren Export laden?** Einfach wieder die Datei wählen. Nur neue Beiträge kommen in Unsortiert, alles bereits Sortierte bleibt, wie es ist.
 
 ---
@@ -90,7 +96,7 @@ Damit lädt ReelSafe den Sortierstand direkt aus deinem Sheet **und trägt deine
 **Zweites Gerät (z. B. Handy):** Am ersten Gerät unter „Anderes Gerät verbinden“ den **Verbindungs-Code** kopieren, dir selbst schicken und am Handy statt der URL einfügen.
 
 **Was ins Sheet geschrieben wird:**
-- Neu einsortierte Reels kommen als neue Zeilen unten dazu (alle 9 Spalten, Kontrollkästchen werden übernommen).
+- Neu einsortierte Reels kommen an ihren festen Platz (Beitrag n → Zeile n+1), Kontrollkästchen werden übernommen. Ist der Platz schon von einem anderen Reel belegt (abweichende Nummerierung), kommt die Zeile ans Ende.
 - Bei Reels, die schon im Sheet stehen und in der App umsortiert wurden, ändert ReelSafe nur **Kategorie, Status und Datum hinzugefügt**. „Im Kanal umgesetzt“, Notizen und Formeln bleiben unangetastet.
 - **Automatisch:** nach jedem Sortieren und beim Start (abschaltbar). Von Hand: **📤 Fortschritt ins Sheet schreiben** bzw. der Hinweis auf der Startseite.
 - Optional: auch Unsortiertes als „Offen“ eintragen.
