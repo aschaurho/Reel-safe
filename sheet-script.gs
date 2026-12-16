@@ -21,7 +21,11 @@ function doPost(e) {
   if (!body || body.key !== KEY) return out_({ error: 'Falscher Schlüssel' });
   var lock = LockService.getDocumentLock();
   lock.waitLock(30000);
-  try { return out_(write_(body.items || [])); }
+  try {
+    var res = write_(body.items || []);
+    res.catsAdded = addCats_(body.cats || []);
+    return out_(res);
+  }
   catch (err) { return out_({ error: String(err && err.message || err) }); }
   finally { lock.releaseLock(); }
 }
@@ -61,6 +65,39 @@ function findSheet_(ss) {
     if (n > 0 && sheets[i].getRange(1, 1, n, Math.max(1, sheets[i].getLastColumn())).getDisplayValues().some(hasIg_)) return sheets[i];
   }
   return sheets[0];
+}
+
+// Neue Collections in die Kategorienreferenz eintragen (unten anhängen, Bestehendes bleibt)
+function addCats_(cats) {
+  if (!cats || !cats.length) return 0;
+  var sheets = SpreadsheetApp.getActiveSpreadsheet().getSheets(), sh = null, i;
+  for (i = 0; i < sheets.length; i++) if (/kategorie/i.test(sheets[i].getName())) { sh = sheets[i]; break; }
+  if (!sh) return 0;
+  var lastRow = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 3);
+  var vals = lastRow ? sh.getRange(1, 1, lastRow, lastCol).getDisplayValues() : [];
+  var head = -1, cName = 2, cEmoji = 1, cNr = 0;
+  for (i = 0; i < Math.min(vals.length, 5); i++) {
+    var k = vals[i].map(norm_), n = k.indexOf('kategorie');
+    if (n < 0) n = k.indexOf('collection');
+    if (n >= 0) {
+      head = i; cName = n; cNr = k.indexOf('nr'); cEmoji = -1;
+      for (var j = 0; j < k.length; j++) if (k[j].indexOf('emoji') >= 0) { cEmoji = j; break; }
+      break;
+    }
+  }
+  var have = {}, count = 0, last = head;
+  for (i = head + 1; i < vals.length; i++) {
+    var nm = norm_(vals[i][cName]);
+    if (nm) { have[nm] = 1; count++; last = i; }
+  }
+  var add = cats.filter(function (c) { return c && c.name && !have[norm_(c.name)]; });
+  add.forEach(function (c, j) {
+    var r = last + 2 + j;
+    if (cNr >= 0) sh.getRange(r, cNr + 1).setValue(count + j + 1);
+    if (cEmoji >= 0) sh.getRange(r, cEmoji + 1).setValue(c.emoji || '');
+    sh.getRange(r, cName + 1).setValue(c.name);
+  });
+  return add.length;
 }
 
 function write_(items) {

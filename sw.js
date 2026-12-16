@@ -2,7 +2,7 @@
 // - App startet auch ohne Netz (Netz zuerst, max. 4 s, nur echte App-Seiten werden gecacht)
 // - Nimmt geteilte Links und Dateien aus dem Android-„Teilen“-Menü entgegen
 // Bei Änderungen an der App die Versionsnummer erhöhen.
-const CACHE = 'reelsafe-v19';
+const CACHE = 'reelsafe-v20';
 const SHARE_CACHE = 'reelsafe-share';
 const ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'];
 const APP_PAGE = new URL('./index.html', self.location).href;
