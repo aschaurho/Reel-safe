@@ -189,6 +189,14 @@
       border-top: 1px solid var(--line); background: var(--bg);
     }
     .viewer .bottombar .btn { height: 48px; padding: 0 8px; font-size: 13px; }
+    .viewer.stack .bottombar { grid-template-columns: repeat(4, 1fr); }
+    .stack-area { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; overflow: hidden; touch-action: none; user-select: none; }
+    .stack-card { width: 100%; max-width: 420px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 28px 22px; text-align: center; box-shadow: 0 8px 24px rgba(15,23,42,.08); }
+    .stack-card .sc-emoji { font-size: 52px; line-height: 1; }
+    .stack-card .sc-creator { font-weight: 600; font-size: 18px; margin-top: 12px; word-break: break-all; }
+    .stack-card .sc-info { color: #64748b; font-size: 14px; margin-top: 4px; }
+    .stack-card .sc-note { margin-top: 14px; font-size: 15px; white-space: pre-wrap; text-align: left; }
+    .stack-card .btn { margin-top: 18px; }
     .nav-btn { font-size: 22px !important; }
 
     /* For You (Doomscroll-Feed) */
@@ -365,7 +373,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.7';
+  const APP_VERSION = '2.8';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -408,6 +416,7 @@
         collections: [],  // selbst angelegte Collections {name, emoji, createdAt}
         overrides: {},    // Sheet-Reel in andere Collection verschoben {key: collectionKey}
         meta: {},         // Anzeigename/Emoji je Collection {collectionKey: {name, emoji}}
+        manualOrder: {},  // selbst umsortierte Reihenfolge je Collection {collectionKey: [reelKey, ...]}
         sortNewest: true
       }
     };
@@ -1553,7 +1562,21 @@
     const list = key === INBOX
       ? reels.filter(r => r.collection === INBOX || (r.collection !== TRASH && !valid.has(r.collection)))
       : reels.filter(r => r.collection === key);
-    return sortReels(list);
+    let out = sortReels(list);
+    // Eigene Reihenfolge (Durchblättern → hoch/runter): unbekannte Reels bleiben in chronologischer Reihenfolge hinten
+    const order = (db.local.manualOrder || {})[key];
+    if (order && order.length) {
+      const pos = new Map(order.map((k, i) => [k, i]));
+      const p = r => (pos.has(r.key) ? pos.get(r.key) : Infinity);
+      out = out.slice().sort((a, b) => { const d = p(a) - p(b); return Number.isNaN(d) ? 0 : d; });
+    }
+    return out;
+  }
+  function setManualOrder(key, keys) {
+    db.local.manualOrder = db.local.manualOrder || {};
+    if (keys && keys.length) db.local.manualOrder[key] = keys;
+    else delete db.local.manualOrder[key];
+    saveDb();
   }
   // Chronologisch: zuerst alles mit Beitrag-Nr (aus Export/Sheet, ältester = 1) nach Nummer,
   // danach Beiträge ohne Nummer (z. B. später geteilte) nach Speicherdatum
@@ -1589,10 +1612,28 @@
     journalAdd(reelKey, { c: collectionKey, t });   // sofort gesichert, auch wenn die App gleich geschlossen wird
     saveDb({ defer: true });
   }
+  // Ein Reel, das nur im Sheet-Abruf (live verbunden) steht, bekommt beim ersten Verschieben
+  // eine lokale Kopie – sonst erscheint die Änderung nicht im „Fürs Sheet“-Block.
+  function materializeSheetReel(reelKey) {
+    const have = db.local.reels.find(r => r.key === reelKey);
+    if (have) return have;
+    const s = db.sheet.reels.find(x => x.key === reelKey);
+    if (!s) return null;
+    const savedAt = parseDeDateTime(s.orig) || 0;
+    const r = {
+      key: s.key, url: s.url, origin: 'sheet', addedAt: Date.now(), collection: INBOX,
+      creator: s.creator || '', note: s.note || '', nr: s.nr || 0,
+      savedAt, savedText: savedAt ? '' : (s.orig || ''),
+      inSheet: true, sheetCat: s.category || 'Offen', implemented: !!s.implemented,
+      sheetVals: s.raw || { added: s.added || '', orig: s.orig || '', creator: s.creator ? '@' + s.creator : '', category: s.category || '', note: s.note || '', status: s.status || '' }
+    };
+    db.local.reels.push(r);
+    return r;
+  }
   function applyReelCollection(reelKey, collectionKey, t) {
     // Ein Reel kann doppelt vorliegen (App-Bestand + älterer Sheet-Abruf) – beide Fassungen ändern,
     // sonst zeigt die App die unveränderte Fassung an und das Verschieben wirkt nicht.
-    const local = db.local.reels.find(r => r.key === reelKey);
+    const local = materializeSheetReel(reelKey);
     if (local) {
       local.collection = collectionKey;
       local.sortedAt = t || 0;
@@ -1767,7 +1808,7 @@
     const r = route();
     $('#fab').style.display = (r.name === 'home' || r.name === 'c') ? '' : 'none';
     if (r.name !== 'fy') stopFeedObserver();
-    if (r.name !== 'v' && r.name !== 'fy') $('#viewer-root').innerHTML = '';
+    if (r.name !== 'v' && r.name !== 'fy' && r.name !== 's') $('#viewer-root').innerHTML = '';
     const acc = accessState();
     if (r.name === 'pro') return renderPaywall(acc, true);
     if (acc.status === 'expired' && r.name !== 'settings') {
@@ -1777,6 +1818,7 @@
     if (r.name === 'fy') return renderFeed();
     if (r.name === 'c') return renderCollection(r.arg);
     if (r.name === 'v') return renderViewer();
+    if (r.name === 's') return renderStack(r.arg);
     if (r.name === 'settings') return renderSettings();
     return renderHome();
   }
@@ -1979,6 +2021,7 @@
       html += `
         <div class="toolbar">
           <button class="btn primary" id="btn-play" style="flex:1">▶ Nacheinander ansehen</button>
+          <button class="btn" id="btn-stack" title="Durchblättern und umsortieren">⇅ Durchblättern</button>
           <button class="btn" id="btn-sort" title="Sortierung ändern">${db.local.sortNewest ? '↓ Neueste' : '↑ Älteste'}</button>
         </div>
         <div class="list">${list.slice(0, listLimit).map((r, i) => reelCardHtml(r, i, cols, false)).join('')}</div>
@@ -1989,7 +2032,110 @@
     $('#view').innerHTML = html;
     bindCards(list, `${lbl.emoji} ${lbl.name}`);
     const play = $('#btn-play'); if (play) play.onclick = () => openViewer(list.map(r => r.key), 0, `${lbl.emoji} ${lbl.name}`);
+    const stack = $('#btn-stack'); if (stack) stack.onclick = () => openStack(key);
     const sort = $('#btn-sort'); if (sort) sort.onclick = () => { db.local.sortNewest = !db.local.sortNewest; saveDb(); render(); };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Durchblättern: eine Collection als Stapel – hoch/runter wischen, umsortieren, verschieben
+  // (ohne jedes Reel einzeln zu öffnen; das Instagram-Video startet erst mit „Ansehen“)
+  // ---------------------------------------------------------------------------
+  let stackCtx = null;  // {key, idx}
+  function openStack(key) {
+    stackCtx = { key, idx: 0 };
+    go('#/s/' + encodeURIComponent(key));
+  }
+  function stackStep(dir) {
+    if (!stackCtx) return;
+    const n = reelsIn(stackCtx.key).length;
+    const next = stackCtx.idx + dir;
+    if (next < 0 || next >= n) return;
+    stackCtx.idx = next;
+    renderStack(stackCtx.key);
+  }
+  function stackReorder(dir) {
+    if (!stackCtx) return;
+    const key = stackCtx.key;
+    const keys = reelsIn(key).map(r => r.key);
+    const i = stackCtx.idx, j = i + dir;
+    if (j < 0 || j >= keys.length) return;
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    setManualOrder(key, keys);
+    stackCtx.idx = j;
+    renderStack(key);
+  }
+  function renderStack(key) {
+    if (!stackCtx || stackCtx.key !== key) stackCtx = { key, idx: 0 };
+    const cols = getCollections();
+    const lbl = collectionLabel(key, cols);
+    const list = reelsIn(key, undefined, cols);
+    const total = list.length;
+    const title = `${lbl.emoji} ${lbl.name}`;
+    const hasOwnOrder = !!((db.local.manualOrder || {})[key] || []).length;
+
+    $('#viewer-root').innerHTML = `
+      <div class="viewer stack" id="stack">
+        <div class="topbar">
+          <button class="icon-btn" id="s-back" aria-label="Zurück">←</button>
+          <div class="title">
+            <div class="main">${esc(title)}</div>
+            <div class="sub">${total ? `${Math.min(stackCtx.idx + 1, total)} / ${total}` : 'Leer'}${hasOwnOrder ? ' · eigene Reihenfolge' : ''}</div>
+          </div>
+          ${hasOwnOrder ? '<button class="btn small" id="s-reset" title="Chronologische Reihenfolge wiederherstellen">↺ Reset</button>' : ''}
+        </div>
+        ${total ? (() => {
+          stackCtx.idx = Math.min(stackCtx.idx, total - 1);
+          const r = list[stackCtx.idx];
+          const info = [(r.orig || r.added || '').split(' ')[0], r.nr ? '#' + r.nr : ''].filter(Boolean).join(' · ');
+          return `
+        <div class="stack-area" id="s-area">
+          <div class="stack-card">
+            <div class="sc-emoji">${esc(lbl.emoji)}</div>
+            <div class="sc-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}</div>
+            <div class="sc-info">${esc(info || '')}</div>
+            ${r.note ? `<div class="sc-note">${esc(r.note)}</div>` : ''}
+            <button class="btn primary block" id="s-play">▶ Reel ansehen</button>
+            <p class="hint">Hoch/runter wischen oder ↑ ↓ drücken für das nächste Reel</p>
+          </div>
+        </div>
+        <div class="bottombar">
+          <button class="btn" id="s-up" ${stackCtx.idx === 0 ? 'disabled' : ''} title="In der Collection nach oben schieben">⬆ hoch</button>
+          <button class="btn" id="s-down" ${stackCtx.idx >= total - 1 ? 'disabled' : ''} title="In der Collection nach unten schieben">⬇ runter</button>
+          <button class="btn" id="s-move">📁 Verschieben</button>
+          <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Instagram</a>
+        </div>`;
+        })() : `
+        <div class="stack-area"><div class="empty"><div class="big">${esc(lbl.emoji)}</div>Keine Reels in dieser Collection.</div></div>`}
+      </div>`;
+
+    $('#s-back').onclick = () => goBack();
+    const reset = $('#s-reset');
+    if (reset) reset.onclick = () => { setManualOrder(key, []); toast('Chronologische Reihenfolge wiederhergestellt'); renderStack(key); };
+    if (!total) return;
+    const r = list[stackCtx.idx];
+    $('#s-play').onclick = () => openViewer(list.map(x => x.key), stackCtx.idx, title);
+    $('#s-up').onclick = () => stackReorder(-1);
+    $('#s-down').onclick = () => stackReorder(1);
+    // Verschieben: das Reel verlässt diese Collection, die Ansicht rückt auf das nächste nach
+    $('#s-move').onclick = () => openMoveSheet(r.key, () => renderStack(key));
+
+    // Wischen über die Fläche (vertikal). Die Instagram-Einbettung läuft hier nicht, daher geht die Geste überall.
+    const area = $('#s-area');
+    let y0 = null, x0 = null;
+    area.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; }, { passive: true });
+    area.addEventListener('touchend', e => {
+      if (y0 === null) return;
+      const dy = e.changedTouches[0].clientY - y0, dx = e.changedTouches[0].clientX - x0;
+      y0 = null;
+      if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.3) stackStep(dy < 0 ? 1 : -1);
+    }, { passive: true });
+    let wheelLock = 0;
+    area.addEventListener('wheel', e => {
+      if (Math.abs(e.deltaY) < 20 || Date.now() < wheelLock) return;
+      wheelLock = Date.now() + 450;
+      e.preventDefault();
+      stackStep(e.deltaY > 0 ? 1 : -1);
+    }, { passive: false });
   }
 
   // ---------------------------------------------------------------------------
@@ -2073,7 +2219,13 @@
     }, { passive: true });
   }
   window.addEventListener('keydown', e => {
-    if (route().name !== 'v' || $('#sheet').classList.contains('open')) return;
+    if ($('#sheet').classList.contains('open')) return;
+    if (route().name === 's') {
+      if (e.key === 'ArrowDown') { e.preventDefault(); stackStep(1); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); stackStep(-1); }
+      return;
+    }
+    if (route().name !== 'v') return;
     if (e.key === 'ArrowRight') stepViewer(1);
     if (e.key === 'ArrowLeft') stepViewer(-1);
   });
@@ -3471,7 +3623,16 @@ function write_(items) {
     const cols = getCollections();
     let max = 0;
     const byNr = new Map();
-    db.local.reels.forEach(r => {
+    // Alle sortierten Beiträge: lokale Reels plus reine Sheet-Reels (bei verbundenem Live-Sheet nur dort gespeichert)
+    const localKeys = new Set(db.local.reels.map(r => r.key));
+    const sheetOnly = db.sheet.reels.filter(s => !localKeys.has(s.key)).map(s => ({
+      key: s.key, url: s.url, nr: s.nr || 0, creator: s.creator || '', note: s.note || '',
+      collection: db.local.overrides[s.key] || collectionKeyFromSheet(s.category),
+      savedAt: parseDeDateTime(s.orig) || 0, savedText: parseDeDateTime(s.orig) ? '' : (s.orig || ''),
+      inSheet: true, sheetCat: s.category || 'Offen', implemented: !!s.implemented,
+      sheetVals: s.raw || { added: s.added || '', orig: s.orig || '', creator: s.creator ? '@' + s.creator : '', category: s.category || '', note: s.note || '', status: s.status || '' }
+    }));
+    db.local.reels.concat(sheetOnly).forEach(r => {
       if (!(r.nr > 0)) return;
       if (r.nr > max) max = r.nr;
       const o = byNr.get(r.nr);
@@ -3552,9 +3713,47 @@ function write_(items) {
     saveBlob(xlsxBlob(d.sheets), `ReelSafe-Sheet-${new Date().toISOString().slice(0, 10)}.xlsx`, 'ReelSafe – gesamtes Sheet');
     toast(`📦 Gesamtes Sheet exportiert (${d.max} Beiträge, ${d.sheets[1].rows.length - 1} Kategorien)`);
   }
+  // Nur die Änderungen seit dem letzten Abgleich (neu sortiert oder verschoben), gleiches Spaltenformat
+  function changedSheetData() {
+    ensureNumbers();
+    // Verschiebungen an reinen Sheet-Reels ohne lokale Kopie nachziehen, damit sie mitexportiert werden
+    const localKeys = new Set(db.local.reels.map(r => r.key));
+    db.sheet.reels.forEach(s => {
+      const ov = db.local.overrides[s.key];
+      if (localKeys.has(s.key) || !ov || ov === collectionKeyFromSheet(s.category)) return;
+      const r = materializeSheetReel(s.key);
+      if (r) { r.collection = ov; r.sortedAt = r.sortedAt || Date.now(); }
+    });
+    saveDb({ defer: true });
+    const cols = getCollections();
+    const pend = db.local.reels.filter(r => r.nr > 0 && isPendingForSheet(r, false)).sort((a, b) => a.nr - b.nr);
+    const rows = [['Beitrag-Nr', 'Datum hinzugefügt', 'Original-Datum / Timestamp', 'Reel-URL', 'Ersteller / Account', 'Kategorie', 'Kausaler Hebel / Notiz', 'Status', 'Im Kanal umgesetzt']];
+    pend.forEach(r => rows.push(sheetRowFor(r, cols).map(unApos).concat([!!r.implemented])));
+    const nc = newCategories();
+    const sheets = [{ name: 'Änderungen', rows }];
+    if (nc.length) {
+      const catRows = [catHeader().slice()];
+      nc.forEach((c, i) => catRows.push(catRowFor(c, (db.sheet.categories || []).length + i + 1)));
+      sheets.push({ name: 'Kategorienreferenz', rows: catRows });
+    }
+    return { sheets, count: pend.length, nc: nc.length };
+  }
+  function exportChangesXlsx() {
+    const d = changedSheetData();
+    if (!d.count && !d.nc) { toast('Keine neuen Änderungen seit dem letzten Abgleich'); return; }
+    saveBlob(xlsxBlob(d.sheets), `ReelSafe-Aenderungen-${new Date().toISOString().slice(0, 10)}.xlsx`, 'ReelSafe – Änderungen fürs Sheet');
+    toast(`🆕 ${d.count} Änderungen exportiert${d.nc ? ` · ${d.nc} neue Kategorien` : ''}`);
+  }
   function goExport() {
     go('#/settings');
     setTimeout(() => { const el = $('#export-card'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
+  }
+  // Anzahl ohne Seiteneffekte (für die Beschriftung des Buttons)
+  function changedSheetData_count() {
+    const pend = db.local.reels.filter(r => r.nr > 0 && isPendingForSheet(r, false));
+    const localKeys = new Set(db.local.reels.map(r => r.key));
+    const movedOnly = db.sheet.reels.filter(s => !localKeys.has(s.key) && db.local.overrides[s.key] && db.local.overrides[s.key] !== collectionKeyFromSheet(s.category)).length;
+    return pend.length + movedOnly;
   }
   function exportCardHtml() {
     const nc = newCategories();
@@ -3564,7 +3763,9 @@ function write_(items) {
         <h2>📦 Gesamtes Sheet exportieren</h2>
         ${nc.length ? `<div class="notice">🆕 Noch nicht in deiner Kategorienreferenz: <b>${nc.map(c => esc((c.emoji ? c.emoji + ' ' : '') + c.name)).join(', ')}</b>. Exportiere das gesamte Sheet, damit ${nc.length === 1 ? 'die neue Kategorie' : 'die neuen Kategorien'} dort erhalten ${nc.length === 1 ? 'bleibt' : 'bleiben'}.</div>` : ''}
         <p>Eine komplette .xlsx-Datei mit beiden Blättern: <b>Reels-Datenbank</b> (jeder Beitrag in seiner Zeile, aktueller Stand, alle 9 Spalten) und <b>Kategorienreferenz</b> (inkl. neuer Kategorien).</p>
-        <button class="btn primary block" id="exp-xlsx" type="button">📦 Gesamtes Sheet als .xlsx exportieren</button>
+        <button class="btn primary block" id="exp-xlsx" type="button">📦 Gesamter Zwischenstand – beide Listen komplett (.xlsx)</button>
+        <button class="btn block" id="exp-changes" type="button" style="margin-top:8px">🆕 Kleine Liste: nur neu sortierte Reels (${changedSheetData_count()} Stück, .xlsx)</button>
+        <p class="hint" style="margin-top:6px">Der Zwischenstand enthält alle bisher einsortierten Reels und die komplette Kategorienreferenz. Die kleine Liste enthält nur die Reels, die seit dem letzten „erledigt“ neu oder anders sortiert sind.</p>
         <details style="margin-top:6px"><summary>So übernimmst du die Datei in Google Sheets</summary>
           <ol>
             <li>Google Sheets → <b>Datei → Importieren → Hochladen</b> → die Datei wählen.</li>
@@ -3579,6 +3780,7 @@ function write_(items) {
   }
   function bindExportCard() {
     const ex = $('#exp-xlsx'); if (ex) ex.onclick = exportFullSheet;
+    const ech = $('#exp-changes'); if (ech) ech.onclick = exportChangesXlsx;
     const ec = $('#exp-cats');
     if (ec) ec.onclick = () => {
       const start = (db.sheet.categories || []).length + 1;
@@ -3590,8 +3792,10 @@ function write_(items) {
 
   function changesForSheet() {
     const cols = getCollections();
+    // Verschobene Sheet-Reels mit lokaler Kopie stehen schon in localChangesForSheet() – nicht doppelt zählen
+    const localKeys = new Set(db.local.reels.map(r => r.key));
     return localChangesForSheet().concat(db.sheet.reels
-      .filter(r => db.local.overrides[r.key] && db.local.overrides[r.key] !== collectionKeyFromSheet(r.category))
+      .filter(r => !localKeys.has(r.key) && db.local.overrides[r.key] && db.local.overrides[r.key] !== collectionKeyFromSheet(r.category))
       .map(r => {
         const to = db.local.overrides[r.key];
         const col = cols.find(c => c.key === to);
