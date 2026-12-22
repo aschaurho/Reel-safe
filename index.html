@@ -3384,10 +3384,9 @@ function write_(items) {
       const res = await gsCall('POST', { items, cats });
       if (cats.length && res.catsAdded !== undefined) markCatsSynced(cats);
       else if (cats.length && !silent) setTimeout(() => toast('Hinweis: Neue Kategorien trägt erst das aktuelle Script ein – bitte unter ⚙️ neu kopieren und bereitstellen.'), 2600);
-      // Als „im Sheet“ merken
-      const byKey = new Map(items.map(it => [it.key, it]));
-      markRowsSynced(db.local.reels.filter(r => byKey.has(r.key)).map(r => ({ r, cells: byKey.get(r.key).row })));
-      db.sheet.reels.forEach(r => { const it = byKey.get(r.key); if (it) { r.category = it.category; delete db.local.overrides[r.key]; } });
+      // Bewusst NICHT als „im Sheet“ markieren: der Block „Fürs Sheet“ bleibt bis zu deinem Tipp auf „erledigt“
+      // sichtbar, damit du die Zeilen direkt kopieren kannst. Das Script schreibt an feste Zeilen, daher ist
+      // ein erneutes Schreiben gefahrlos.
       db.settings.gsLastWrite = Date.now();
       saveDb();
       const msg = `✅ Sheet aktualisiert: ${res.appended || 0} neu, ${res.updated || 0} geändert${res.catsAdded ? `, ${res.catsAdded} ${res.catsAdded === 1 ? 'Kategorie' : 'Kategorien'} ergänzt` : ''}${res.atEnd ? ` (${res.atEnd} am Ende, Platz war belegt)` : ''}`;
@@ -3549,7 +3548,7 @@ function write_(items) {
   function sheetBlockCardHtml(block) {
     const done = sheetDoneMax();
     if (!block) {
-      return `<div class="card"><h2>📋 Fürs Sheet</h2><p>Alles Sortierte steht schon im Sheet. 👍</p></div>`;
+      return `<div class="card"><h2>📋 Fürs Sheet</h2><p>Nichts Neues zum Eintragen – alles bis zu deinem letzten „erledigt“ ist im Sheet. Sortierst du etwas Neues, erscheint es hier sofort.</p></div>`;
     }
     const chunks = [];
     for (let i = 0; i < block.rows.length; i += BLOCK_CHUNK) {
