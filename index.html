@@ -373,7 +373,7 @@
   //               2) Neue Reels über "Teilen" aus Instagram (Web Share Target)
   // Alles Weitere (eigene Collections, Zuordnungen, neue Reels) liegt im App-Speicher.
   // ===========================================================================
-  const APP_VERSION = '2.8';
+  const APP_VERSION = '2.8.2';
   const DAY_MS = 86400000;
   // Direkt zur Export-Seite im Meta-Kontencenter
   const META_EXPORT_URL = 'https://accountscenter.instagram.com/info_and_permissions/dyi/';
@@ -1808,7 +1808,7 @@
     const r = route();
     $('#fab').style.display = (r.name === 'home' || r.name === 'c') ? '' : 'none';
     if (r.name !== 'fy') stopFeedObserver();
-    if (r.name !== 'v' && r.name !== 'fy' && r.name !== 's') $('#viewer-root').innerHTML = '';
+    if (r.name !== 'v' && r.name !== 'fy') $('#viewer-root').innerHTML = '';
     const acc = accessState();
     if (r.name === 'pro') return renderPaywall(acc, true);
     if (acc.status === 'expired' && r.name !== 'settings') {
@@ -1818,7 +1818,6 @@
     if (r.name === 'fy') return renderFeed();
     if (r.name === 'c') return renderCollection(r.arg);
     if (r.name === 'v') return renderViewer();
-    if (r.name === 's') return renderStack(r.arg);
     if (r.name === 'settings') return renderSettings();
     return renderHome();
   }
@@ -2037,105 +2036,28 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Durchblättern: eine Collection als Stapel – hoch/runter wischen, umsortieren, verschieben
-  // (ohne jedes Reel einzeln zu öffnen; das Instagram-Video startet erst mit „Ansehen“)
+  // Durchblättern einer Collection = derselbe Instagram-artige Stapel wie „For You“:
+  // hoch/runter wischen = weiter/zurück, rechts = einordnen, links = aussortieren (wie beim Sortieren),
+  // ⬆/⬇ = Reihenfolge in dieser Collection ändern.
   // ---------------------------------------------------------------------------
-  let stackCtx = null;  // {key, idx}
   function openStack(key) {
-    stackCtx = { key, idx: 0 };
-    go('#/s/' + encodeURIComponent(key));
-  }
-  function stackStep(dir) {
-    if (!stackCtx) return;
-    const n = reelsIn(stackCtx.key).length;
-    const next = stackCtx.idx + dir;
-    if (next < 0 || next >= n) return;
-    stackCtx.idx = next;
-    renderStack(stackCtx.key);
-  }
-  function stackReorder(dir) {
-    if (!stackCtx) return;
-    const key = stackCtx.key;
     const keys = reelsIn(key).map(r => r.key);
-    const i = stackCtx.idx, j = i + dir;
-    if (j < 0 || j >= keys.length) return;
-    [keys[i], keys[j]] = [keys[j], keys[i]];
-    setManualOrder(key, keys);
-    stackCtx.idx = j;
-    renderStack(key);
+    if (!keys.length) { toast('In dieser Collection sind noch keine Reels'); return; }
+    feed = { mode: 'coll', coll: key, keys, idx: 0 };
+    go('#/fy');
   }
-  function renderStack(key) {
-    if (!stackCtx || stackCtx.key !== key) stackCtx = { key, idx: 0 };
-    const cols = getCollections();
-    const lbl = collectionLabel(key, cols);
-    const list = reelsIn(key, undefined, cols);
-    const total = list.length;
-    const title = `${lbl.emoji} ${lbl.name}`;
-    const hasOwnOrder = !!((db.local.manualOrder || {})[key] || []).length;
-
-    $('#viewer-root').innerHTML = `
-      <div class="viewer stack" id="stack">
-        <div class="topbar">
-          <button class="icon-btn" id="s-back" aria-label="Zurück">←</button>
-          <div class="title">
-            <div class="main">${esc(title)}</div>
-            <div class="sub">${total ? `${Math.min(stackCtx.idx + 1, total)} / ${total}` : 'Leer'}${hasOwnOrder ? ' · eigene Reihenfolge' : ''}</div>
-          </div>
-          ${hasOwnOrder ? '<button class="btn small" id="s-reset" title="Chronologische Reihenfolge wiederherstellen">↺ Reset</button>' : ''}
-        </div>
-        ${total ? (() => {
-          stackCtx.idx = Math.min(stackCtx.idx, total - 1);
-          const r = list[stackCtx.idx];
-          const info = [(r.orig || r.added || '').split(' ')[0], r.nr ? '#' + r.nr : ''].filter(Boolean).join(' · ');
-          return `
-        <div class="stack-area" id="s-area">
-          <div class="stack-card">
-            <div class="sc-emoji">${esc(lbl.emoji)}</div>
-            <div class="sc-creator">${r.creator ? '@' + esc(r.creator) : 'Instagram-Beitrag'}</div>
-            <div class="sc-info">${esc(info || '')}</div>
-            ${r.note ? `<div class="sc-note">${esc(r.note)}</div>` : ''}
-            <button class="btn primary block" id="s-play">▶ Reel ansehen</button>
-            <p class="hint">Hoch/runter wischen oder ↑ ↓ drücken für das nächste Reel</p>
-          </div>
-        </div>
-        <div class="bottombar">
-          <button class="btn" id="s-up" ${stackCtx.idx === 0 ? 'disabled' : ''} title="In der Collection nach oben schieben">⬆ hoch</button>
-          <button class="btn" id="s-down" ${stackCtx.idx >= total - 1 ? 'disabled' : ''} title="In der Collection nach unten schieben">⬇ runter</button>
-          <button class="btn" id="s-move">📁 Verschieben</button>
-          <a class="btn" href="${esc(r.url)}" target="_blank" rel="noopener">↗ Instagram</a>
-        </div>`;
-        })() : `
-        <div class="stack-area"><div class="empty"><div class="big">${esc(lbl.emoji)}</div>Keine Reels in dieser Collection.</div></div>`}
-      </div>`;
-
-    $('#s-back').onclick = () => goBack();
-    const reset = $('#s-reset');
-    if (reset) reset.onclick = () => { setManualOrder(key, []); toast('Chronologische Reihenfolge wiederhergestellt'); renderStack(key); };
-    if (!total) return;
-    const r = list[stackCtx.idx];
-    $('#s-play').onclick = () => openViewer(list.map(x => x.key), stackCtx.idx, title);
-    $('#s-up').onclick = () => stackReorder(-1);
-    $('#s-down').onclick = () => stackReorder(1);
-    // Verschieben: das Reel verlässt diese Collection, die Ansicht rückt auf das nächste nach
-    $('#s-move').onclick = () => openMoveSheet(r.key, () => renderStack(key));
-
-    // Wischen über die Fläche (vertikal). Die Instagram-Einbettung läuft hier nicht, daher geht die Geste überall.
-    const area = $('#s-area');
-    let y0 = null, x0 = null;
-    area.addEventListener('touchstart', e => { y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; }, { passive: true });
-    area.addEventListener('touchend', e => {
-      if (y0 === null) return;
-      const dy = e.changedTouches[0].clientY - y0, dx = e.changedTouches[0].clientX - x0;
-      y0 = null;
-      if (Math.abs(dy) > 60 && Math.abs(dy) > Math.abs(dx) * 1.3) stackStep(dy < 0 ? 1 : -1);
-    }, { passive: true });
-    let wheelLock = 0;
-    area.addEventListener('wheel', e => {
-      if (Math.abs(e.deltaY) < 20 || Date.now() < wheelLock) return;
-      wheelLock = Date.now() + 450;
-      e.preventDefault();
-      stackStep(e.deltaY > 0 ? 1 : -1);
-    }, { passive: false });
+  function collReorder(dir) {
+    if (!deck || deck.busy || !feed || feed.mode !== 'coll') return;
+    const key = feed.keys[feed.idx];
+    const keys = reelsIn(feed.coll).map(r => r.key);
+    const i = keys.indexOf(key), j = i + dir;
+    if (i < 0 || j < 0 || j >= keys.length) { bounceCard(deck.cur); toast(dir < 0 ? 'Ganz oben schon erreicht' : 'Ganz unten schon erreicht'); return; }
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    setManualOrder(feed.coll, keys);
+    feed.keys = keys;
+    feed.idx = j;
+    mountDeck(j);
+    updateFeedSub();
   }
 
   // ---------------------------------------------------------------------------
@@ -2220,11 +2142,6 @@
   }
   window.addEventListener('keydown', e => {
     if ($('#sheet').classList.contains('open')) return;
-    if (route().name === 's') {
-      if (e.key === 'ArrowDown') { e.preventDefault(); stackStep(1); }
-      if (e.key === 'ArrowUp') { e.preventDefault(); stackStep(-1); }
-      return;
-    }
     if (route().name !== 'v') return;
     if (e.key === 'ArrowRight') stepViewer(1);
     if (e.key === 'ArrowLeft') stepViewer(-1);
@@ -2512,6 +2429,7 @@
 
   function feedInfoHtml(r, cols) {
     const lbl = collectionLabel(r.collection, cols);
+    const inColl = feed && feed.mode === 'coll';
     return `
       <div class="fy-text">
         ${feed && feed.mode === 'sort' && r.collection === INBOX
@@ -2521,8 +2439,11 @@
         ${r.note ? `<div class="fy-note">${esc(r.note)}</div>` : ''}
       </div>
       <div class="fy-actions">
-        <button class="fy-btn" data-act="prev" aria-label="Vorheriges Reel" title="Vorheriges (runter wischen)">▲</button>
-        <button class="fy-btn" data-act="next" aria-label="Nächstes Reel" title="Nächstes (hoch wischen)">▼</button>
+        ${inColl
+          ? `<button class="fy-btn" data-act="mvUp" aria-label="In der Collection nach oben" title="In der Collection nach oben">⬆</button>
+        <button class="fy-btn" data-act="mvDown" aria-label="In der Collection nach unten" title="In der Collection nach unten">⬇</button>`
+          : `<button class="fy-btn" data-act="prev" aria-label="Vorheriges Reel" title="Vorheriges (runter wischen)">▲</button>
+        <button class="fy-btn" data-act="next" aria-label="Nächstes Reel" title="Nächstes (hoch wischen)">▼</button>`}
         <a class="fy-btn" href="${esc(r.url)}" target="_blank" rel="noopener" aria-label="In Instagram öffnen" title="In Instagram öffnen">↗</a>
         <button class="fy-btn" data-act="cat" aria-label="Einordnen" title="Einordnen (rechts wischen)">🏷️</button>
       </div>`;
@@ -2561,6 +2482,8 @@
     const sorting = feed.mode === 'sort';
     const reels = getReels();
     const cols = getCollections(reels);
+    const coll = feed.mode === 'coll';
+    const collLbl = coll ? collectionLabel(feed.coll, cols) : null;
     const byKey = new Set(reels.map(r => r.key));
     feed.keys = feed.keys.filter(k => byKey.has(k));
     feed.idx = Math.min(feed.idx, Math.max(0, feed.keys.length - 1));
@@ -2579,8 +2502,8 @@
       <div class="viewer fy" id="fy">
         <div class="topbar">
           <button class="icon-btn" id="fy-back" aria-label="Zurück">←</button>
-          <div class="title"><div class="main">${sorting ? '🗂️ Sortieren' : 'For You'}</div><div class="sub" id="fy-sub"></div></div>
-          ${sorting ? '' : '<button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>'}
+          <div class="title"><div class="main">${sorting ? '🗂️ Sortieren' : (coll ? `${esc(collLbl.emoji)} ${esc(collLbl.name)}` : 'For You')}</div><div class="sub" id="fy-sub"></div></div>
+          ${sorting || coll ? '' : '<button class="icon-btn" id="fy-shuffle" title="Neu mischen" aria-label="Neu mischen">🔀</button>'}
         </div>
         ${sorting
           ? `<div class="fy-chips" style="align-items:center">
@@ -2588,7 +2511,9 @@
               <button class="chip fy-chip" id="sort-jump" title="Zu einer Beitrag-Nr springen"># Springen</button>
               <span class="hint" style="font-size:12px; white-space:nowrap">→ einordnen · ← Trash · ↑ überspringen${cols.length ? ' · Tasten ' + (cols.length >= 10 ? '1–9, 0' : (cols.length === 1 ? '1' : '1–' + cols.length)) + ' direkt' : ''}</span>
             </div>`
-          : `<div class="fy-chips" id="fy-chips">${chips}</div>`}
+          : (coll
+            ? `<div class="fy-chips" style="align-items:center"><span class="hint" style="font-size:12px; white-space:nowrap">↑↓ wischen · → einordnen · ← aussortieren · ⬆⬇ Reihenfolge</span></div>`
+            : `<div class="fy-chips" id="fy-chips">${chips}</div>`)}
         <div class="fy-stage" id="fy-stage">
           ${feed.keys.length ? `
             <article class="fy-card" id="fy-a"></article>
@@ -2597,7 +2522,7 @@
             <div class="fy-ind down" id="fy-ind-down">▼ ZURÜCK</div>
             <div class="fy-ind left" id="fy-ind-left">🗑️ AUSSORTIEREN</div>
             <div class="fy-ind right" id="fy-ind-right">🏷️ EINORDNEN</div>`
-          : `<div class="fy-empty"><div style="font-size:40px">${sorting ? '🎉' : '🫙'}</div>${sorting ? 'Alles sortiert!' : 'In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.'}</div>`}
+          : `<div class="fy-empty"><div style="font-size:40px">${sorting ? '🎉' : '🫙'}</div>${sorting ? 'Alles sortiert!' : (coll ? 'Keine Reels mehr in dieser Collection.' : 'In dieser Auswahl sind noch keine Reels.<br>Wähle oben eine andere Collection.')}</div>`}
         </div>
       </div>`;
 
@@ -2628,6 +2553,8 @@
       if (btn.dataset.act === 'next') deckGo(1);
       if (btn.dataset.act === 'prev') deckGo(-1);
       if (btn.dataset.act === 'cat') deckCategorize();
+      if (btn.dataset.act === 'mvUp') collReorder(-1);
+      if (btn.dataset.act === 'mvDown') collReorder(1);
     });
     stage.addEventListener('pointerdown', onCardPointerDown);
     stage.addEventListener('pointermove', onCardPointerMove);
@@ -2847,7 +2774,9 @@
     const sel = feedSelection(cols);
     const what = feed.mode === 'sort'
       ? `noch ${inboxCount()} unsortiert`
-      : (sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles');
+      : feed.mode === 'coll'
+        ? collectionLabel(feed.coll, cols).name
+        : (sel.length ? sel.map(k => collectionLabel(k, cols).name).join(', ') : 'Alles');
     sub.textContent = feed.keys.length ? `${feed.idx + 1} / ${feed.keys.length} · ${what}` : what;
     if (feed.mode === 'sort' && feed.keys.length && db.local.sortPos !== feed.keys[feed.idx]) { db.local.sortPos = feed.keys[feed.idx]; journalAdd('_pos', { p: db.local.sortPos }); saveUi(); }
   }
